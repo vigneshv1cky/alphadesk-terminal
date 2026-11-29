@@ -1,6 +1,6 @@
 /** Candles merged by CLOCK TIME when the chart is zoomed out (2026-11-28, the
  * owner: "i dont like how when zoomed out in chart, it looks like small";
- * picked "B" of drafts drawn on the real chart).
+ * picked "A" of drafts drawn on the real chart: "at least 4 px apart").
  *
  * Zoomed out, a series has more bars than the plot can show as candles. They
  * used to be folded in runs of 1, 2, 4, 8… bars so candles sat at least 2px
@@ -8,7 +8,7 @@
  * half-width tile became ~180 candles of 40 minutes with 1.4px bodies — a field
  * of ticks. Now:
  *
- * - candles sit at least MIN_SLOT_PX (6px) apart, so a body is ~4px or more;
+ * - candles sit at least MIN_SLOT_PX (4px) apart, so a body is ~2.5px or more;
  * - a merged candle is a REAL PERIOD on the clock — 10 or 15 minutes, half an
  *   hour, an hour, 2 or 4 hours, a day, a week, a month, a quarter, a year —
  *   never a run of 16 or 32 bars, which read as 80 minutes or 2h40m and could
@@ -28,7 +28,7 @@
  * apart from Intl.
  */
 
-export const MIN_SLOT_PX = 6
+export const MIN_SLOT_PX = 4
 
 export interface Grouping {
   /** The unit's id: "bar" (no merging), "15m", "1h", "1d", "1w", "1mo"… */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { groupCandles, groupingsFor, pickGrouping } from "../chartGroups.ts"
+import { MIN_SLOT_PX, groupCandles, groupingsFor, pickGrouping } from "../chartGroups.ts"
 
 const NY = "America/New_York"
 
@@ -16,8 +16,9 @@ test("five days of 5-minute bars in a half-width tile become clock-hour groups, 
   // Sunday 20:00 New York to Friday 20:00, around the clock: 1,440 bars.
   const bars = series("2026-11-16T01:00:00Z", 5, 1440)
   const gs = groupingsFor(bars.map(b => b.t), NY, false)
-  // ~415px of plot at 6px a candle.
-  const g = pickGrouping(gs, 0, 1439, 415 / 6)
+  // ~415px of plot at 4px a candle: hourly would be 120 candles 3.5px apart,
+  // so two hours (60) is the finest clock period that keeps 4px.
+  const g = pickGrouping(gs, 0, 1439, 415 / MIN_SLOT_PX)
   assert.equal(g.unit, "2h")
   const candles = groupCandles(bars, g, 0, 1439)
   assert.equal(candles.length, 60)
@@ -27,6 +28,13 @@ test("five days of 5-minute bars in a half-width tile become clock-hour groups, 
     assert.equal(hour % 2, 0, bars[k.a].t)
     assert.equal(new Date(bars[k.a].t).getUTCMinutes(), 0)
   }
+})
+
+test("a wider plot of the same five days gets hour candles", () => {
+  const bars = series("2026-11-16T01:00:00Z", 5, 1440)
+  const gs = groupingsFor(bars.map(b => b.t), NY, false)
+  assert.equal(pickGrouping(gs, 0, 1439, 500 / MIN_SLOT_PX).unit, "1h")
+  assert.equal(pickGrouping(gs, 0, 1439, 1000 / MIN_SLOT_PX).unit, "30m")
 })
 
 test("bars that fit are not merged", () => {
