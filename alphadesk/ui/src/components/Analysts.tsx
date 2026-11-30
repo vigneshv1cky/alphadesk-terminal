@@ -135,13 +135,29 @@ export function AnalystPanel({ symbol, span = 5, scroll = 420 }: PanelProps) {
             <span className="text-muted-foreground">Consensus{ratedCount ? ` of ${ratedCount} ratings` : ""}
               <span className="text-label">{from("analyst_ratings")}</span></span>
             <span className="font-semibold capitalize">{d.recommendation.key ?? dash}
-              {d.recommendation.mean != null && <span className="ml-1.5 font-normal text-muted-foreground tnum">{d.recommendation.mean.toFixed(2)} / 5</span>}
+              {d.recommendation.mean != null && <span className="ml-1.5 font-normal text-muted-foreground tnum">{d.recommendation.mean.toFixed(2)}</span>}
             </span>
           </div>
+          {/* The score runs the other way from "out of 5" (2026-11-30): 1 is
+              the most positive, so "2.00 / 5" read as a weak score. */}
+          {d.recommendation.mean != null && (
+            <div className="text-label text-muted-foreground">Scored 1 (strong buy) to 5 (strong sell); lower is more positive</div>
+          )}
+          {/* A consensus keeps a rating until the firm drops coverage, so it
+              can stand on firms that have not acted in over a year. */}
+          {d.rating_activity && d.rating_activity.firms > 0 && (
+            <div className="text-label text-muted-foreground">
+              {d.rating_activity.active.length === 0
+                ? `None of the ${d.rating_activity.firms} firms in the rating changes acted in the last 12 months`
+                : `${d.rating_activity.active.length} of ${d.rating_activity.firms} firms in the rating changes acted in the last 12 months${
+                    d.rating_activity.active.length <= 4 ? `: ${d.rating_activity.active.join(", ")}` : ""}`}
+            </div>
+          )}
           <div className="mt-2 text-label text-muted-foreground">
-            Price targets{t?.analysts ? ` · ${t.analysts} analysts publish one`
-              : t?.published_month ? ` · ${t.published_month} set in the last month`
-              : t?.published_quarter ? ` · ${t.published_quarter} set in the last three months` : ""}
+            {/* The count here must count THESE figures (2026-11-30): FMP's
+                consensus carries none, and a count of recent targets sat here
+                above a consensus built from a different set. */}
+            Price targets{t?.analysts ? ` · ${t.analysts} analysts publish one` : ""}
             {from("price_targets")}
           </div>
           {d.needs?.price_targets && t?.mean == null
@@ -164,14 +180,20 @@ export function AnalystPanel({ symbol, span = 5, scroll = 420 }: PanelProps) {
           {/* The consensus counts targets no firm has restated in a year, so
               a stale low stretches the range; this is where the current ones
               sit (2026-09-15). */}
-          {t?.recent_mean != null && (
+          {/* EACH FIRM'S LATEST, ONCE (2026-11-30): OTLY read "2 set in the
+              last three months, average 11.50" when both were Barclays, $13
+              replaced by $10 two weeks later. */}
+          {t?.recent_mean != null && t.recent_count ? (
             <div className="text-muted-foreground">
-              The {t.published_month ?? t.published_quarter} set in the last {t.recent_window === "quarter" ? "three months" : "month"} average{" "}
+              {t.recent_count === 1 && t.recent_firms?.[0]
+                ? <>{t.recent_firms[0].firm} set the only one in the last {t.recent_window === "quarter" ? "three months" : "month"},{" "}
+                    on {t.recent_firms[0].date}: </>
+                : <>{t.recent_count} firms set one in the last {t.recent_window === "quarter" ? "three months" : "month"}; each firm's latest averages{" "}</>}
               <span className="tnum text-foreground">{money(t.recent_mean)}</span>
               {t.current ? <> · <span className={t.recent_mean >= t.current ? "text-gain" : "text-loss"}>
                 {t.recent_mean >= t.current ? "+" : ""}{((t.recent_mean / t.current - 1) * 100).toFixed(1)}%</span> from {money(t.current)}</> : null}
             </div>
-          )}
+          ) : null}
           </>)}
           {d.distribution.length > 0 && (
             <div className="mt-3">

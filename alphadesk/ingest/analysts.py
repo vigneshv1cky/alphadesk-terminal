@@ -14,12 +14,40 @@ Nothing here scores the analysts or ranks the firms.
 from __future__ import annotations
 
 import logging
+from datetime import date, datetime
 
 from alphadesk.providers.base import NeedsKey
 
 log = logging.getLogger("alphadesk.analysts")
 
 SECTIONS = ("analyst_ratings", "price_targets", "rating_changes", "short_interest")
+
+#: A firm whose newest rating action is older than this still counts in a
+#: consensus, but has not restated its view in that long.
+ACTIVE_RATING_DAYS = 365
+
+
+def rating_activity(changes: list[dict], today: date | None = None) -> dict:
+    """Which firms in the rating changes acted in the last ACTIVE_RATING_DAYS
+    (2026-11-30): a consensus keeps a rating until the firm drops coverage,
+    so OTLY's "5 ratings" stood on firms that last acted in 2025 while only
+    Barclays and BNP Paribas had acted since. Counted over the changes on
+    file (newest first), so a firm whose last action is older than the
+    oldest change kept is not seen. Pure but for today."""
+    today = today or datetime.now().date()
+    newest: dict[str, str] = {}
+    for c in changes:
+        firm, day = (c.get("firm") or "").strip(), c.get("date") or ""
+        if firm and day and day > newest.get(firm, ""):
+            newest[firm] = day
+    active = []
+    for firm, day in sorted(newest.items(), key=lambda kv: kv[1], reverse=True):
+        try:
+            if (today - date.fromisoformat(day[:10])).days <= ACTIVE_RATING_DAYS:
+                active.append(firm)
+        except ValueError:
+            continue
+    return {"firms": len(newest), "active": active, "active_days": ACTIVE_RATING_DAYS}
 
 
 def analyst_view(symbol: str) -> dict:
@@ -58,9 +86,10 @@ def analyst_view(symbol: str) -> dict:
         "distribution": ratings.get("distribution") or [],
         "targets": {"current": quote.get("price"), "low": t.get("low"), "mean": t.get("mean"),
                     "median": t.get("median"), "high": t.get("high"), "analysts": t.get("analysts"),
-                    "published_month": t.get("published_month"), "published_quarter": t.get("published_quarter"),
-                    "recent_mean": t.get("recent_mean"), "recent_window": t.get("recent_window")},
+                    "recent_window": t.get("recent_window"), "recent_count": t.get("recent_count"),
+                    "recent_mean": t.get("recent_mean"), "recent_firms": t.get("recent_firms") or []},
         "changes": got["rating_changes"] or [],
+        "rating_activity": rating_activity(got["rating_changes"] or []),
         "short_interest": got["short_interest"] or {"shares_short": None, "prior_month": None, "days_to_cover": None,
                                                     "pct_float": None, "float_shares": None, "as_of": None},
         "sources": sources,

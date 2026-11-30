@@ -1013,10 +1013,15 @@ def key_stats(symbol: str) -> dict:
 
 @mcp.tool(annotations=READ_ONLY)
 def analyst_view(symbol: str, changes: int = 20) -> dict:
-    """Analyst coverage for one symbol: the consensus recommendation, the
+    """Analyst coverage for one symbol: the consensus recommendation (its
+    `mean` runs 1 strong buy to 5 strong sell, lower is more positive), the
     strong-buy to strong-sell counts by month, price targets (low, mean,
-    median, high), the most recent `changes` rating changes by firm (max 100),
-    and short interest where carried."""
+    median, high — the vendor's consensus, which carries no count of its own),
+    the targets set recently as EACH FIRM'S LATEST ONCE (`recent_window` month
+    or quarter, `recent_count` firms, `recent_mean`, `recent_firms`), the most
+    recent `changes` rating changes by firm (max 100), `rating_activity` (which
+    firms in those changes acted in the last year — a consensus keeps ratings
+    no firm has restated), and short interest where carried."""
     from alphadesk.ingest import analysts
     got = dict(analysts.analyst_view(_symbol(symbol)) or {})
     if isinstance(got.get("changes"), list):
