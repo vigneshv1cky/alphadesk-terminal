@@ -235,10 +235,24 @@ def _keep_fresh_s(method: str, kwargs: dict) -> float | None:
     return _KEEP_FRESH_S.get(method)
 
 
+#: THE SHAPE OF A METHOD'S ANSWER, versioned (2026-11-30). A kept answer is
+#: read back for hours and across restarts, so when a method's answer changes
+#: shape the old copies must become unreachable, or the new code serves the
+#: old shape: #192 changed price_targets (each firm's latest target once) and
+#: the live panel went on reading the copy the old code kept — the old 11.50
+#: average, an empty firm list — for up to six hours. Raise a method's number
+#: whenever what it RETURNS changes; a method not listed is version 1.
+ANSWER_VERSION: dict[str, int] = {"price_targets": 2}
+
+
 def _arg_key(method: str, args: tuple, kwargs: dict) -> str:
     import hashlib
     import json
-    raw = json.dumps([method, args, sorted(kwargs.items())], default=str, sort_keys=True)
+    parts = [method, args, sorted(kwargs.items())]
+    version = ANSWER_VERSION.get(method, 1)
+    if version != 1:
+        parts.append(version)        # version 1 keeps the keys already stored
+    raw = json.dumps(parts, default=str, sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
