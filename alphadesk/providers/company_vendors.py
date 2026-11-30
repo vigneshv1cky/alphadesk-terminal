@@ -101,6 +101,41 @@ def _ny_day(stamp: str | None) -> date | None:
         return None
 
 
+#: How far back a target counts as recent: the last month when any firm set
+#: one in it, else the last three months.
+RECENT_TARGET_DAYS = (("month", 31), ("quarter", 92))
+
+
+def _ny_today() -> date:
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("America/New_York")).date()
+
+
+def recent_targets(rows: list[dict], today: date) -> dict:
+    """The price targets firms set recently, EACH FIRM'S LATEST ONCE: a firm
+    that set two in the window counts once, at its newer figure. The window
+    is the last month when any firm set one in it, else the last three
+    months. Returns {recent_window, recent_count, recent_mean, recent_firms:
+    [{firm, target, date}], newest first}; the window is None when no firm
+    set one in three months. Pure."""
+    latest: dict[str, tuple[date, float, str]] = {}
+    for r in rows:
+        day, value = _ny_day(r.get("publishedDate")), _f(r.get("adjPriceTarget")) or _f(r.get("priceTarget"))
+        name = (r.get("analystCompany") or "").strip()
+        key = firm_key(name)
+        if not (day and value and key):
+            continue
+        if key not in latest or day > latest[key][0]:
+            latest[key] = (day, value, name)
+    for window, days in RECENT_TARGET_DAYS:
+        firms = sorted((v for v in latest.values() if (today - v[0]).days <= days), key=lambda v: v[0], reverse=True)
+        if firms:
+            return {"recent_window": window, "recent_count": len(firms),
+                    "recent_mean": round(sum(v[1] for v in firms) / len(firms), 2),
+                    "recent_firms": [{"firm": n, "target": v, "date": d.isoformat()} for d, v, n in firms]}
+    return {"recent_window": None, "recent_count": 0, "recent_mean": None, "recent_firms": []}
+
+
 def attach_targets(changes: list[dict], targets: list[dict], window_days: int = 1) -> list[dict]:
     """Give each rating change the price target the same firm published with
     it. FMP keeps the two apart: its ratings record carries no target, and
@@ -746,26 +781,21 @@ class FmpPrices:
         t = self._first("price-target-consensus", symbol=symbol.upper())
         if not t.get("targetConsensus"):
             return None
-        # The consensus carries no analyst count; the summary counts the
-        # targets published over the last month and quarter.
+        # The consensus carries no analyst count, and spans targets no firm
+        # has restated in a long while (NVDA's $270 low against a $300 lowest
+        # of the last month). Where the CURRENT ones sit is read from the
+        # dated targets: EACH FIRM'S LATEST, once (2026-11-30). FMP's own
+        # summary counted every target published, so OTLY read "2 set in the
+        # last three months, average 11.50" when both were Barclays — $13 on
+        # 16 October replaced by $10 on 30 October — above a consensus of
+        # that one $10.
         try:
-            summary = self._first("price-target-summary", symbol=symbol.upper())
+            rows = self._get("price-target-news", symbol=symbol.upper(), limit=100) or []
         except (EntitlementError, ProviderError):
-            summary = {}
-        def count(k):
-            return int(_f(summary.get(k)) or 0) or None
-        # The consensus spans every target on file, including ones no firm
-        # has restated in a year (NVDA's $270 low against a $300 lowest of
-        # the last month); the summary's recent average says where the
-        # current ones sit.
-        month, quarter = count("lastMonthCount"), count("lastQuarterCount")
-        recent = (_f(summary.get("lastMonthAvgPriceTarget")) if month
-                  else _f(summary.get("lastQuarterAvgPriceTarget")) if quarter else None)
+            rows = []
+        recent = recent_targets([r for r in rows if isinstance(r, dict)], _ny_today())
         return {"low": _f(t.get("targetLow")), "mean": _f(t.get("targetConsensus")), "median": _f(t.get("targetMedian")),
-                "high": _f(t.get("targetHigh")), "analysts": None,
-                "published_month": month, "published_quarter": quarter,
-                "recent_mean": recent, "recent_window": "month" if month else "quarter" if quarter else None,
-                "vendor": "fmp"}
+                "high": _f(t.get("targetHigh")), "analysts": None, **recent, "vendor": "fmp"}
 
     def rating_changes(self, symbol: str) -> list[dict] | None:
         rows = self._get("grades", symbol=symbol.upper()) or []

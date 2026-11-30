@@ -1856,15 +1856,19 @@ export interface RelatedFunds {
 export interface AnalystView {
   symbol: string
   targets: { current: number | null; low: number | null; mean: number | null; median: number | null; high: number | null; analysts?: number | null
-    /** FMP: how many targets were set in the last month and three months. */
-    published_month?: number | null; published_quarter?: number | null
-    /** FMP: the average of those recent targets, and which window it counts. */
-    recent_mean?: number | null; recent_window?: "month" | "quarter" | null }
+    /** FMP: the targets firms set recently, each firm's latest once — the
+     * window (last month, else three months), how many firms, their average,
+     * and each firm's figure and day, newest first. */
+    recent_window?: "month" | "quarter" | null; recent_count?: number | null
+    recent_mean?: number | null; recent_firms?: { firm: string; target: number; date: string }[] }
   /** mean: 1 strong buy … 5 strong sell. */
   recommendation: { mean: number | null; key: string | null; analysts: number | null }
   distribution: { period: string; strong_buy: number; buy: number; hold: number; sell: number; strong_sell: number
     /** The day the vendor recorded that month's count, where it says. */
     as_of?: string | null }[]
+  /** Which firms in the rating changes acted in the last `active_days`, newest
+   * first, out of how many firms the changes name. */
+  rating_activity?: { firms: number; active: string[]; active_days: number }
   changes: {
     date: string | null; firm: string | null; to_grade: string | null; from_grade: string | null
     action: string | null; target_action: string | null; target: number | null; prior_target: number | null

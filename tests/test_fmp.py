@@ -139,11 +139,11 @@ def test_changes_survive_a_plan_that_refuses_the_target_record():
     assert f.rating_changes("NVDA")[0]["target"] is None
 
 
-def test_the_target_count_comes_from_the_summary():
+def test_the_consensus_carries_no_count_of_its_own():
     f = _fmp({"price-target-consensus": [{"targetHigh": 515, "targetLow": 270, "targetConsensus": 345.21, "targetMedian": 322.5}],
-              "price-target-summary": [{"lastMonthCount": 22, "lastMonthAvgPriceTarget": 341.95, "lastQuarterCount": 23}]})
+              "price-target-news": []})
     got = f.price_targets("NVDA")
-    assert got["published_month"] == 22 and got["published_quarter"] == 23 and got["analysts"] is None
+    assert got["analysts"] is None and got["mean"] == 345.21 and got["recent_count"] == 0
 
 
 def test_a_prior_target_carries_the_day_it_was_set():
@@ -161,19 +161,47 @@ def test_the_changes_kept_reach_past_forty():
     assert len(f.rating_changes("NVDA")) == 100
 
 
-def test_the_recent_average_comes_with_its_window():
-    f = _fmp({"price-target-consensus": [{"targetHigh": 515, "targetLow": 270, "targetConsensus": 345.21, "targetMedian": 322.5}],
-              "price-target-summary": [{"lastMonthCount": 22, "lastMonthAvgPriceTarget": 341.95,
-                                        "lastQuarterCount": 23, "lastQuarterAvgPriceTarget": 341.43}]})
-    got = f.price_targets("NVDA")
-    assert (got["recent_mean"], got["recent_window"]) == (341.95, "month")
+def test_a_firm_that_set_two_recent_targets_counts_once_at_its_newer_one():
+    """OTLY, 2026-11-30: Barclays set $13 on 16 October and $10 on 30
+    October; FMP's summary read that as 2 targets averaging 11.50."""
+    from datetime import date
+    from alphadesk.providers.company_vendors import recent_targets
+    got = recent_targets([_target("2026-10-30", "Barclays", 10), _target("2026-10-16", "Barclays", 13)], date(2026, 11, 30))
+    assert (got["recent_window"], got["recent_count"], got["recent_mean"]) == ("month", 1, 10.0)
+    assert got["recent_firms"] == [{"firm": "Barclays", "target": 10.0, "date": "2026-10-30"}]
 
 
-def test_a_quiet_month_falls_back_to_the_quarter():
+def test_the_last_month_is_the_window_when_a_firm_set_one_in_it():
+    from datetime import date
+    from alphadesk.providers.company_vendors import recent_targets
+    rows = [_target("2026-11-20", "UBS", 300), _target("2026-11-05", "Mizuho", 340), _target("2026-09-10", "Jefferies", 400)]
+    got = recent_targets(rows, date(2026, 11, 30))
+    assert (got["recent_window"], got["recent_count"], got["recent_mean"]) == ("month", 2, 320.0)
+    assert [f["firm"] for f in got["recent_firms"]] == ["UBS", "Mizuho"]
+
+
+def test_no_target_in_three_months_is_no_recent_figure():
+    from datetime import date
+    from alphadesk.providers.company_vendors import recent_targets
+    got = recent_targets([_target("2026-05-01", "UBS", 300)], date(2026, 11, 30))
+    assert got == {"recent_window": None, "recent_count": 0, "recent_mean": None, "recent_firms": []}
+
+
+def test_a_plan_refusing_the_dated_targets_leaves_the_consensus():
     f = _fmp({"price-target-consensus": [{"targetHigh": 100, "targetLow": 60, "targetConsensus": 80, "targetMedian": 78}],
-              "price-target-summary": [{"lastMonthCount": 0, "lastQuarterCount": 4, "lastQuarterAvgPriceTarget": 82.5}]})
+              "price-target-news": EntitlementError("HTTP 402")})
     got = f.price_targets("ENTA")
-    assert (got["published_month"], got["recent_mean"], got["recent_window"]) == (None, 82.5, "quarter")
+    assert got["mean"] == 80 and got["recent_mean"] is None
+
+
+def test_rating_activity_names_the_firms_that_acted_this_year():
+    from datetime import date
+    from alphadesk.ingest.analysts import rating_activity
+    changes = [{"date": "2026-10-30", "firm": "Barclays"}, {"date": "2026-10-29", "firm": "BNP Paribas"},
+               {"date": "2026-10-16", "firm": "Barclays"}, {"date": "2025-11-26", "firm": "Mizuho"},
+               {"date": "2025-11-21", "firm": "DA Davidson"}, {"date": "2025-05-01", "firm": "Piper Sandler"}]
+    got = rating_activity(changes, date(2026, 11, 30))
+    assert got == {"firms": 5, "active": ["Barclays", "BNP Paribas"], "active_days": 365}
 
 
 def test_the_ratings_history_is_the_monthly_record():
