@@ -194,6 +194,8 @@ export function ChartSurface({ e, legendTop, toolsAlwaysOn = false, children }: 
           // picked and no more; a longer range is the way further back.
           focusFrom={e.focusFrom}
           historyNote={e.historyNote}
+          fitNote={e.fitNote}
+          onFitBars={e.setFitCount}
           live={e.live}
           provisional={e.provisional}
           controlRef={e.viewRef}

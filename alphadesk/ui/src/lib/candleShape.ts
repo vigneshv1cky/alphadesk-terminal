@@ -83,8 +83,8 @@ export const SQUARE: CandleStyle = {
  * corners a quarter of the width capped at 3px, wicks at 70% so they sit
  * back from the body.
  *
- * Zoomed out, once a body is under 3px wide (one candle per pixel column,
- * lib/chartGroups): the 1px wick is gone and the high-to-low range is drawn
+ * Zoomed out, once a body is under 3px wide (bars 3 to ~4.8px apart; the
+ * chart zooms out no further than 3px, lib/chartFit): the 1px wick is gone and the high-to-low range is drawn
  * as a 40% column AT THE BODY'S WIDTH behind a 90% body — one soft column
  * instead of a hard bar beside a hard line, which is what read as rigid.
  * High, low, open and close all stay exactly where they were.
