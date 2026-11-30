@@ -4,7 +4,7 @@ import {
   clampView, indexToX, maxSpan, padRangeInset, priceDecimals, priceTicks, priceTicksLog, priceToY,
   RIGHT_GAP, scaledRange, shiftedRange, visibleExtent, xToIndex, yToPrice, zoomAt, type Scale,
 } from "@/lib/chartScales"
-import { bucketBars } from "@/lib/chartBuckets"
+import { MIN_SLOT_PX, groupCandles, groupingsFor, pickGrouping } from "@/lib/chartGroups"
 import { useSmoothedRange } from "@/lib/smoothRange"
 import { paneAxisLabel, paneExtent, sessionLayout, volumeColumns, type Pane, type PaneSeries } from "@/components/chart/panes"
 import { CANDLES, cornerRadius, rectPath } from "@/lib/candleShape"
@@ -711,6 +711,21 @@ export function ChartCanvas({
   const barW = barW0
   const half = barW / 2
 
+  // Every clock grouping of this series (lib/chartGroups), built once per
+  // series: keyed on the timestamps, which a live tick never changes.
+  const groupings = useMemo(
+    () => groupingsFor(bars.map(b => b.t), timeZone, !intraday),
+    [timesKey, timeZone, intraday])  // eslint-disable-line react-hooks/exhaustive-deps
+  // The bars the view touches, and the finest clock unit that keeps candles
+  // at least MIN_SLOT_PX apart over them. Shared by the candles and the volume
+  // pane, so a volume column always sits under its candle.
+  const viewLo = Math.max(0, Math.floor(from) - 1)
+  const viewHi = Math.min(bars.length - 1, Math.ceil(to) + 1)
+  const grouping = useMemo(
+    () => pickGrouping(groupings, viewLo, viewHi, seriesW / MIN_SLOT_PX),
+    [groupings, viewLo, viewHi, seriesW])
+  const folded = grouping.unit !== "bar"
+
   const paths = useMemo(() => {
     const upBody: string[] = [], downBody: string[] = []
     const upWick: string[] = [], downWick: string[] = []
@@ -726,30 +741,36 @@ export function ChartCanvas({
     const step: string[] = []
     const highs: string[] = [], lowsRev: string[] = []
     const colsUp: string[] = [], colsDown: string[] = []
-    const lo = Math.max(0, Math.floor(from) - 1)
-    const hi = Math.min(drawBars.length - 1, Math.ceil(to) + 1)
+    const lo = viewLo
+    const hi = Math.min(drawBars.length - 1, viewHi)
     let prevY: number | null = null
     let firstX: number | null = null, lastX: number | null = null
 
-    // A crowded view draws one candle per pixel column, not one per bar: a month
-    // of minute bars is tens of thousands of shapes rebuilt on every zoom step
-    // and tick, which is what made the chart stutter (lib/chartBuckets).
-    // At most one candle to each 2 pixels, so neighbours never overlap (lib/chartBuckets).
-    const items = bucketBars(drawBars, lo, hi, Math.floor(seriesW / 2))
-    const folded = items.some(b => b.n > 1)
-    const slot = items.length > 1 ? items[1].i - items[0].i : 1                 // bars from one candle to the next
-    const slotPx = (seriesW / Math.max(1, to - from)) * (folded ? slot : 1)
+    // A crowded view draws one candle per CLOCK PERIOD, not one per bar
+    // (lib/chartGroups): a month of minute bars is tens of thousands of shapes
+    // rebuilt on every zoom step and tick, which is what made the chart stutter,
+    // and candles packed 2px apart read as a field of ticks (2026-11-28).
+    const items = groupCandles(drawBars, grouping, lo, hi)
+    const pxPerBar = seriesW / Math.max(1, to - from)
+    // Bars from one candle to the next, on average over the view.
+    const g0 = grouping.gid[Math.max(0, lo)] ?? 0, g1 = grouping.gid[Math.max(0, hi)] ?? 0
+    const slot = folded ? (hi - lo + 1) / Math.max(1, g1 - g0 + 1) : 1
+    const slotPx = pxPerBar * slot
     let barW = folded ? Math.max(1, slotPx * st.width) : barW0
     const narrow = !!st.narrowBelow && barW < st.narrowBelow
     if (narrow && st.narrowGap) barW = Math.max(1, Math.min(barW, slotPx - st.narrowGap))
     const merge = narrow && !!st.narrowMerge && kind !== "bars"
-    const half = barW / 2
     let prevClose: number | null = null
 
     for (const b of items) {
       const i = b.i
       const x = indexToX(s, i + 0.5)
       if (x < -barW || x > seriesW + barW) { prevClose = b.c; continue }
+      // A group the clock cut short (the series' first or last, or a thin
+      // stock's quiet hour) holds fewer bars, so it is drawn narrower rather
+      // than overlapping its neighbour.
+      const w = folded ? Math.max(1, Math.min(barW, b.n * pxPerBar * st.width)) : barW
+      const hw = w / 2
       const up = b.c >= b.o
       const rising = prevClose != null ? b.c >= prevClose : (i > 0 && !folded ? b.c >= drawBars[Math.floor(i) - 1].c : up)
       prevClose = b.c
@@ -760,19 +781,19 @@ export function ChartCanvas({
       if (kind === "candles" || kind === "heikin" || kind === "bars" || kind === "hollow") {
         const wickUp = kind === "hollow" ? rising : up
         if (merge) {
-          ;(wickUp ? upRange : downRange).push(rectPath(x - half, yH, barW, Math.max(1, yL - yH)))
+          ;(wickUp ? upRange : downRange).push(rectPath(x - hw, yH, w, Math.max(1, yL - yH)))
         } else {
           ;(wickUp ? upWick : downWick).push(`M${X},${yH.toFixed(1)}L${X},${yL.toFixed(1)}`)
         }
         if (kind === "bars") {
           // OHLC bars: ticks left for open, right for close.
           ;(up ? upBody : downBody).push(
-            `M${(x - half).toFixed(1)},${yO.toFixed(1)}h${half.toFixed(1)}` +
-            `M${X},${yC.toFixed(1)}h${half.toFixed(1)}`)
+            `M${(x - hw).toFixed(1)},${yO.toFixed(1)}h${hw.toFixed(1)}` +
+            `M${X},${yC.toFixed(1)}h${hw.toFixed(1)}`)
         } else {
           const top = Math.min(yO, yC)
           const h = Math.max(1, Math.abs(yC - yO))
-          const body = rectPath(x - half, top, barW, h, cornerRadius(st, barW, h))
+          const body = rectPath(x - hw, top, w, h, cornerRadius(st, w, h))
           if (kind === "hollow") {
             ;(up ? (rising ? hollowUp : hollowDown) : (rising ? solidUp : solidDown)).push(body)
           } else {
@@ -781,10 +802,10 @@ export function ChartCanvas({
         }
       } else if (kind === "highlow") {
         const h = Math.max(1, yL - yH)
-        ;(up ? upBody : downBody).push(rectPath(x - half, yH, barW, h, cornerRadius(st, barW, h)))
+        ;(up ? upBody : downBody).push(rectPath(x - hw, yH, w, h, cornerRadius(st, w, h)))
       } else if (kind === "columns") {
         const h = Math.max(1, priceH - yC)
-        ;(up ? colsUp : colsDown).push(rectPath(x - half, yC, barW, h, cornerRadius(st, barW, h, 1), "top"))
+        ;(up ? colsUp : colsDown).push(rectPath(x - hw, yC, w, h, cornerRadius(st, w, h, 1), "top"))
       } else {
         const Y = yC.toFixed(1)
         line.push(`${line.length ? "L" : "M"}${X},${Y}`)
@@ -821,7 +842,7 @@ export function ChartCanvas({
       baseY,
       hlc: highs.length ? `${highs.join("")}${lowsRev.join("")}Z` : "",
     }
-  }, [drawBars, s, kind, yOf, barW0, seriesW, priceH, from, to, st])
+  }, [drawBars, s, kind, yOf, barW0, seriesW, priceH, from, to, st, grouping, folded, viewLo, viewHi])
   // Zoomed out the candles pack edge to edge, and full strength reads as one
   // hard block: the narrow way lightens them (lib/candleShape, CANDLES).
   const bodyOp = paths.narrow ? (st.narrowBodyOpacity ?? st.bodyOpacity) : st.bodyOpacity
@@ -841,13 +862,43 @@ export function ChartCanvas({
       const grouped = new Map<PaneSeries, ReturnType<typeof volumeColumns>>()
       for (const ser of pane.series) {
         if (ser.kind !== "histogram" || !ser.aggregate) continue
+        if (folded && bars.length) {
+          // The candles' own clock groups (2026-11-28): one column per candle,
+          // the group's whole volume, coloured by the candle's own direction,
+          // at the candle's width and centre — so the two always line up.
+          const { gid, start } = grouping
+          const g0 = gid[Math.min(viewLo, gid.length - 1)], g1 = gid[Math.min(viewHi, gid.length - 1)]
+          const a0 = start[g0], b1 = start[g1 + 1] - 1
+          const sums = new Map<number, number>()
+          for (const p of ser.points) {
+            const i = byTimeIdx.get(p.t)
+            if (i == null || i < a0 || i > b1) continue
+            sums.set(gid[i], (sums.get(gid[i]) ?? 0) + p.v)
+          }
+          const pxPerBar = seriesW / Math.max(1, to - from)
+          const slot = (viewHi - viewLo + 1) / Math.max(1, g1 - g0 + 1)
+          const full = Math.max(1, pxPerBar * slot * st.width)
+          const cols: ReturnType<typeof volumeColumns> = []
+          for (let g = g0; g <= g1; g++) {
+            const v = sums.get(g)
+            if (v == null) continue
+            const a = start[g], b = start[g + 1] - 1
+            cols.push({
+              x: indexToX(s, (a + b) / 2 + 0.5),
+              w: Math.max(1, Math.min(full, (b - a + 1) * pxPerBar * st.width)),
+              v, up: bars[b].c >= bars[a].o,
+            })
+          }
+          grouped.set(ser, cols)
+          continue
+        }
         const entries: { i: number; v: number; up: boolean }[] = []
         for (const p of ser.points) {
           const i = byTimeIdx.get(p.t)
           if (i == null || i < from - 1 || i > to + 1) continue
           entries.push({ i, v: p.v, up: bars[i].c >= bars[i].o })
         }
-        grouped.set(ser, volumeColumns(entries, s, seriesW, 7, st.width))
+        grouped.set(ser, volumeColumns(entries, s, seriesW, MIN_SLOT_PX, st.width))
       }
       // Only when EVERY series was grouped — a pane mixing a summed histogram
       // with a plain line would need both to agree on one axis, and they don't.
@@ -934,7 +985,7 @@ export function ChartCanvas({
         : null
       return { pane, top, drawn, levels, axis, lookups, colors, band }
     })
-  }, [panes, priceH, bars, s, barW, half, seriesW, from, to, indexByTime, st])
+  }, [panes, priceH, bars, s, barW, half, seriesW, from, to, indexByTime, st, grouping, folded, viewLo, viewHi])
 
   /** Axis rows covered by a price tag.
    *

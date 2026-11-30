@@ -84,7 +84,7 @@ export const SQUARE: CandleStyle = {
  * back from the body.
  *
  * Zoomed out, once a body is under 3px wide (one candle per pixel column,
- * lib/chartBuckets): the 1px wick is gone and the high-to-low range is drawn
+ * lib/chartGroups): the 1px wick is gone and the high-to-low range is drawn
  * as a 40% column AT THE BODY'S WIDTH behind a 90% body — one soft column
  * instead of a hard bar beside a hard line, which is what read as rigid.
  * High, low, open and close all stay exactly where they were.
