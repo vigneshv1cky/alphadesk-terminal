@@ -4,10 +4,10 @@ import {
   clampView, indexToX, maxSpan, padRangeInset, priceDecimals, priceTicks, priceTicksLog, priceToY,
   RIGHT_GAP, scaledRange, shiftedRange, visibleExtent, xToIndex, yToPrice, zoomAt, type Scale,
 } from "@/lib/chartScales"
-import { MIN_SLOT_PX, groupCandles, groupingsFor, pickGrouping } from "@/lib/chartGroups"
 import { useSmoothedRange } from "@/lib/smoothRange"
 import { paneAxisLabel, paneExtent, sessionLayout, volumeColumns, type Pane, type PaneSeries } from "@/components/chart/panes"
 import { CANDLES, cornerRadius, rectPath } from "@/lib/candleShape"
+import { fitBars } from "@/lib/chartFit"
 import { heikinAshi, type SeriesKind } from "@/lib/series"
 import { barCloseCountdown, barStamp, countdownLabel, thinTicks, timeAxisTicks, timeParts } from "@/lib/chartTime"
 import { provisionalSlots } from "@/lib/provisional"
@@ -102,7 +102,7 @@ export function ChartCanvas({
   timeZone = "America/New_York", interval, priceLine = true, live = false, controlRef, onContextMenu,
   compares = [], percentFrom = null, percentBase = null, topInset = 0,
   ink,
-  onNeedHistory, focusFrom = 0, historyNote, provisional = [],
+  onNeedHistory, focusFrom = 0, historyNote, fitNote, onFitBars, provisional = [],
 }: {
   /** One exchange's closes after the last bar of a DELAYED series, drawn as
    * a dashed provisional line spaced by time. Never bars. lib/provisional. */
@@ -110,6 +110,11 @@ export function ChartCanvas({
   /** Why there is nothing before the oldest bar — the feed's reach at this
    * interval — drawn at the left edge once the reader is there. */
   historyNote?: string | null
+  /** The chart's sentence when the range holds more bars than fit (lib/chartFit). */
+  fitNote?: string | null
+  /** Told how many bars fit across the plot, so the range can open on an
+   * interval that fits (lib/chartFit). */
+  onFitBars?: (n: number) => void
   /** The bar index a fresh series opens on — the range's own span, with
    * the server's buffer before it left as history to pan into. */
   focusFrom?: number
@@ -285,7 +290,11 @@ export function ChartCanvas({
   const focusView = () => {
     if (!bars.length) return null
     const from = Math.min(focusFrom, Math.max(0, bars.length - 2))
-    return { from, to: edgeLen + Math.max(1, (edgeLen - from) * RIGHT_GAP) }
+    // A range with more bars than fit at MIN_BAR_PX opens on its NEWEST
+    // span; the rest is a drag away, never merged to make it fit. The gap
+    // past the live edge is a share of what is SHOWN, not of the whole range.
+    const span = Math.min(edgeLen - from, maxSpan(bars.length, fitW) / (1 + RIGHT_GAP))
+    return { from: edgeLen - span, to: edgeLen + Math.max(1, span * RIGHT_GAP) }
   }
   const prevSeries = useRef({ id: seriesId, len: bars.length, lastT: bars[bars.length - 1]?.t })
   useEffect(() => {
@@ -392,6 +401,25 @@ export function ChartCanvas({
   // Where the SERIES lives. `plotW` stays the full drawing width, so anything
   // that belongs to the axis rather than to the data keeps reaching it.
   const seriesW = Math.max(10, plotW - AXIS_GAP)
+  // The width the spacing floor reads, once the plot has been MEASURED: before
+  // the first layout the box is zero wide, and a floor applied to that opened
+  // a fresh series on five candles.
+  const fitW = box.w > 0 ? seriesW : undefined
+  // The plot can narrow under a view (a resize, a panel opening): the view
+  // keeps its right edge and gives up its oldest bars rather than packing
+  // candles under MIN_BAR_PX apart.
+  useEffect(() => {
+    setView(v => {
+      if (!v) return v
+      const widest = maxSpan(bars.length, fitW)
+      return v.to - v.from > widest + 0.01 ? { from: v.to - widest, to: v.to } : v
+    })
+  }, [fitW, bars.length])
+  // How many bars fit across, for the engine that picks the interval.
+  const fitCount = fitBars(seriesW)
+  const onFitRef = useRef(onFitBars)
+  onFitRef.current = onFitBars
+  useEffect(() => { if (plotW > 40) onFitRef.current?.(fitCount) }, [fitCount, plotW])
   const from = view?.from ?? 0
   const to = view?.to ?? Math.max(1, bars.length)
 
@@ -711,20 +739,12 @@ export function ChartCanvas({
   const barW = barW0
   const half = barW / 2
 
-  // Every clock grouping of this series (lib/chartGroups), built once per
-  // series: keyed on the timestamps, which a live tick never changes.
-  const groupings = useMemo(
-    () => groupingsFor(bars.map(b => b.t), timeZone, !intraday),
-    [timesKey, timeZone, intraday])  // eslint-disable-line react-hooks/exhaustive-deps
-  // The bars the view touches, and the finest clock unit that keeps candles
-  // at least MIN_SLOT_PX apart over them. Shared by the candles and the volume
-  // pane, so a volume column always sits under its candle.
+  // The bars the view touches. ONE CANDLE IS ONE BAR (2026-11-30, the owner:
+  // "we were saying we were a timeframe and we were not"): nothing is merged
+  // at any zoom, so the chip, the candles, the volume and the crosshair all
+  // name the same bars. Zooming out stops at MIN_BAR_PX instead (maxSpan).
   const viewLo = Math.max(0, Math.floor(from) - 1)
   const viewHi = Math.min(bars.length - 1, Math.ceil(to) + 1)
-  const grouping = useMemo(
-    () => pickGrouping(groupings, viewLo, viewHi, seriesW / MIN_SLOT_PX),
-    [groupings, viewLo, viewHi, seriesW])
-  const folded = grouping.unit !== "bar"
 
   const paths = useMemo(() => {
     const upBody: string[] = [], downBody: string[] = []
@@ -746,17 +766,10 @@ export function ChartCanvas({
     let prevY: number | null = null
     let firstX: number | null = null, lastX: number | null = null
 
-    // A crowded view draws one candle per CLOCK PERIOD, not one per bar
-    // (lib/chartGroups): a month of minute bars is tens of thousands of shapes
-    // rebuilt on every zoom step and tick, which is what made the chart stutter,
-    // and candles packed 2px apart read as a field of ticks (2026-11-28).
-    const items = groupCandles(drawBars, grouping, lo, hi)
-    const pxPerBar = seriesW / Math.max(1, to - from)
-    // Bars from one candle to the next, on average over the view.
-    const g0 = grouping.gid[Math.max(0, lo)] ?? 0, g1 = grouping.gid[Math.max(0, hi)] ?? 0
-    const slot = folded ? (hi - lo + 1) / Math.max(1, g1 - g0 + 1) : 1
-    const slotPx = pxPerBar * slot
-    let barW = folded ? Math.max(1, slotPx * st.width) : barW0
+    const items: { i: number; o: number; h: number; l: number; c: number }[] = []
+    for (let k = lo; k <= hi; k++) { const d = drawBars[k]; if (d) items.push({ i: k, o: d.o, h: d.h, l: d.l, c: d.c }) }
+    const slotPx = seriesW / Math.max(1, to - from)
+    let barW = barW0
     const narrow = !!st.narrowBelow && barW < st.narrowBelow
     if (narrow && st.narrowGap) barW = Math.max(1, Math.min(barW, slotPx - st.narrowGap))
     const merge = narrow && !!st.narrowMerge && kind !== "bars"
@@ -766,13 +779,10 @@ export function ChartCanvas({
       const i = b.i
       const x = indexToX(s, i + 0.5)
       if (x < -barW || x > seriesW + barW) { prevClose = b.c; continue }
-      // A group the clock cut short (the series' first or last, or a thin
-      // stock's quiet hour) holds fewer bars, so it is drawn narrower rather
-      // than overlapping its neighbour.
-      const w = folded ? Math.max(1, Math.min(barW, b.n * pxPerBar * st.width)) : barW
+      const w = barW
       const hw = w / 2
       const up = b.c >= b.o
-      const rising = prevClose != null ? b.c >= prevClose : (i > 0 && !folded ? b.c >= drawBars[Math.floor(i) - 1].c : up)
+      const rising = prevClose != null ? b.c >= prevClose : (i > 0 ? b.c >= drawBars[i - 1].c : up)
       prevClose = b.c
       const yO = yOf(b.o), yC = yOf(b.c), yH = yOf(b.h), yL = yOf(b.l)
       const X = x.toFixed(1)
@@ -842,7 +852,7 @@ export function ChartCanvas({
       baseY,
       hlc: highs.length ? `${highs.join("")}${lowsRev.join("")}Z` : "",
     }
-  }, [drawBars, s, kind, yOf, barW0, seriesW, priceH, from, to, st, grouping, folded, viewLo, viewHi])
+  }, [drawBars, s, kind, yOf, barW0, seriesW, priceH, from, to, st, viewLo, viewHi])
   // Zoomed out the candles pack edge to edge, and full strength reads as one
   // hard block: the narrow way lightens them (lib/candleShape, CANDLES).
   const bodyOp = paths.narrow ? (st.narrowBodyOpacity ?? st.bodyOpacity) : st.bodyOpacity
@@ -856,49 +866,18 @@ export function ChartCanvas({
       const top = offset
       offset += pane.height
       const byTimeIdx = indexByTime
-      // Bucketed BEFORE the extent is taken: a summed column is taller than any
-      // bar inside it, so an extent measured on the raw points would let the
-      // columns run straight out of the pane.
+      // One column per bar on screen (panes.volumeColumns); the pane's extent
+      // is taken from the same columns it draws.
       const grouped = new Map<PaneSeries, ReturnType<typeof volumeColumns>>()
       for (const ser of pane.series) {
         if (ser.kind !== "histogram" || !ser.aggregate) continue
-        if (folded && bars.length) {
-          // The candles' own clock groups (2026-11-28): one column per candle,
-          // the group's whole volume, coloured by the candle's own direction,
-          // at the candle's width and centre — so the two always line up.
-          const { gid, start } = grouping
-          const g0 = gid[Math.min(viewLo, gid.length - 1)], g1 = gid[Math.min(viewHi, gid.length - 1)]
-          const a0 = start[g0], b1 = start[g1 + 1] - 1
-          const sums = new Map<number, number>()
-          for (const p of ser.points) {
-            const i = byTimeIdx.get(p.t)
-            if (i == null || i < a0 || i > b1) continue
-            sums.set(gid[i], (sums.get(gid[i]) ?? 0) + p.v)
-          }
-          const pxPerBar = seriesW / Math.max(1, to - from)
-          const slot = (viewHi - viewLo + 1) / Math.max(1, g1 - g0 + 1)
-          const full = Math.max(1, pxPerBar * slot * st.width)
-          const cols: ReturnType<typeof volumeColumns> = []
-          for (let g = g0; g <= g1; g++) {
-            const v = sums.get(g)
-            if (v == null) continue
-            const a = start[g], b = start[g + 1] - 1
-            cols.push({
-              x: indexToX(s, (a + b) / 2 + 0.5),
-              w: Math.max(1, Math.min(full, (b - a + 1) * pxPerBar * st.width)),
-              v, up: bars[b].c >= bars[a].o,
-            })
-          }
-          grouped.set(ser, cols)
-          continue
-        }
         const entries: { i: number; v: number; up: boolean }[] = []
         for (const p of ser.points) {
           const i = byTimeIdx.get(p.t)
           if (i == null || i < from - 1 || i > to + 1) continue
           entries.push({ i, v: p.v, up: bars[i].c >= bars[i].o })
         }
-        grouped.set(ser, volumeColumns(entries, s, seriesW, MIN_SLOT_PX, st.width))
+        grouped.set(ser, volumeColumns(entries, s, st.width))
       }
       // Only when EVERY series was grouped — a pane mixing a summed histogram
       // with a plain line would need both to agree on one axis, and they don't.
@@ -985,7 +964,7 @@ export function ChartCanvas({
         : null
       return { pane, top, drawn, levels, axis, lookups, colors, band }
     })
-  }, [panes, priceH, bars, s, barW, half, seriesW, from, to, indexByTime, st, grouping, folded, viewLo, viewHi])
+  }, [panes, priceH, bars, s, barW, half, seriesW, from, to, indexByTime, st])
 
   /** Axis rows covered by a price tag.
    *
@@ -1242,6 +1221,11 @@ export function ChartCanvas({
         })()}
 
         {/* the end of the feed's history, named where the reader meets it */}
+        {fitNote && to >= edgeLen - 1 && !(historyNote && from < 8) && (
+          <text x={8} y={topInset + 16} fill={text} fontSize={11} className="tnum">
+            {fitNote.split("\n").map((line, k) => <tspan key={k} x={8} dy={k ? 14 : 0}>{line}</tspan>)}
+          </text>
+        )}
         {historyNote && from < 8 && (
           <text x={8} y={topInset + 16} fill={text} fontSize={11} className="tnum">{historyNote}</text>
         )}
@@ -1648,7 +1632,7 @@ export function ChartCanvas({
             const span = d.to - d.from
             // Same span floor and ceiling the wheel zoom applies (zoomAt), so
             // the two gestures can never reach states the other cannot leave.
-            const next = Math.max(5, Math.min(maxSpan(bars.length), span * Math.exp(-dx / 200)))
+            const next = Math.max(5, Math.min(maxSpan(bars.length, fitW), span * Math.exp(-dx / 200)))
             setView(clampView(d.to - next, d.to, edgeLen))
           }}
           onPointerUp={e => {
@@ -1660,7 +1644,7 @@ export function ChartCanvas({
           onPointerCancel={() => { xDrag.current = null; setXResizing(false) }}
           onDoubleClick={e => {
             e.stopPropagation()
-            if (bars.length) setView({ from: 0, to: edgeLen })
+            if (bars.length) setView({ from: Math.max(0, edgeLen - maxSpan(bars.length, fitW)), to: edgeLen })
           }}
         >
           <title>Drag to stretch the time scale · double-click to fit</title>

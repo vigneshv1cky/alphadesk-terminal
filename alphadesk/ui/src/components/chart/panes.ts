@@ -246,16 +246,13 @@ export function indicatorPane(
   }
 }
 
-/** Group a histogram's bars into columns wide enough to read.
+/** Volume columns, ONE PER BAR (2026-11-30, the owner: "Never merge bars").
  *
- * At intraday density there are several bars per pixel, and drawing one 1px
- * column each produces a solid block that reads as a filled area rather than a
- * histogram — which is the single biggest reason our volume band did not look
- * like theirs. Below the threshold nothing is grouped and the bars sit on their
- * own index, exactly as before.
- *
- * A column's direction is where the MAJORITY of its volume came from, not its
- * first or last bar — one big print should not colour a quiet hour.
+ * They used to be summed into buckets once bars were packed under a few
+ * pixels apart, and later into the candles' own clock groups (#189). Nothing
+ * is merged now: the view can no longer be zoomed out past MIN_BAR_PX
+ * (lib/chartFit), so every bar has room for its own column, and the volume
+ * under a candle is that bar's volume, the one the crosshair reads.
  *
  * Module scope, not a closure inside the component: it feeds a useMemo, and a
  * function rebuilt every render either has to be left out of the deps (a lie)
@@ -263,38 +260,12 @@ export function indicatorPane(
  */
 export function volumeColumns(
 entries: { i: number; v: number; up: boolean }[],
-s: Scale, plotW: number, minPx: number,
+s: Scale,
 /** Column width as a share of its slot — the candles' own, so the two match. */
 ratio = 0.7,
 ): { x: number; w: number; v: number; up: boolean }[] {
-if (!entries.length) return []
-const natural = plotW / entries.length
-if (natural >= minPx) {
-  return entries.map(e => ({
-    x: indexToX(s, e.i + 0.5), w: Math.max(1, natural * ratio), v: e.v, up: e.up,
-  }))
-}
-// Buckets are anchored to the ABSOLUTE bar index (bucket k holds bars
-// k*per … k*per+per-1), not to whichever bar happens to be first on
-// screen: anchored to the view, every column changed membership, height
-// and colour each time the view moved by one bar, and the histogram
-// shimmered under a pan. The bucket size follows the view's span, so it
-// only changes when the zoom does.
-const per = Math.max(1, Math.ceil((s.to - s.from) / Math.max(1, Math.floor(plotW / minPx))))
-const buckets = new Map<number, { sum: number; upVol: number }>()
-for (const e of entries) {
-  const k = Math.floor(e.i / per)
-  const b = buckets.get(k) ?? { sum: 0, upVol: 0 }
-  b.sum += e.v
-  if (e.up) b.upVol += e.v
-  buckets.set(k, b)
-}
-const out: { x: number; w: number; v: number; up: boolean }[] = []
-for (const [k, b] of [...buckets.entries()].sort((a, c) => a[0] - c[0])) {
-  const x0 = indexToX(s, k * per), x1 = indexToX(s, (k + 1) * per)
-  out.push({ x: (x0 + x1) / 2, w: Math.max(1, (x1 - x0) * 0.72), v: b.sum, up: b.upVol * 2 >= b.sum })
-}
-return out
+  const slot = s.width / Math.max(1, s.to - s.from)
+  return entries.map(e => ({ x: indexToX(s, e.i + 0.5), w: Math.max(1, slot * ratio), v: e.v, up: e.up }))
 }
 
 /** Which trading session each bar belongs to, and where the days break.

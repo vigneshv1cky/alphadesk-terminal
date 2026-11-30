@@ -10,6 +10,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query"
 import { ApiError, api } from "@/lib/api"
 import { focusIndex } from "@/lib/chartTime"
+import { fitNote as fitNoteFor, fittingInterval, rememberInterval, rememberedInterval } from "@/lib/chartFit"
 import { keys, useAuthMe, useChartSeries } from "@/lib/queries"
 import { useLiveTrade } from "@/lib/live"
 import { foldLiveTrade, provisionalPoints, tradeIsPastLastBar, type FormingBar } from "@/lib/provisional"
@@ -102,6 +103,18 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
   const [intervalByRange, setIntervalByRange] = useState<Partial<Record<ChartRange, string>>>(prefs.intervalByRange)
   const wantedInterval = intervalByRange[range] ?? null
   const intervalPinned = wantedInterval != null
+  /** How many bars fit across this chart's plot at MIN_BAR_PX, told by the
+   * canvas once it has measured itself (lib/chartFit). */
+  const [fitCount, setFitCount] = useState(0)
+  /** UNPINNED, the range is drawn on the finest bar that fits (lib/chartFit,
+   * 2026-11-30): nothing is merged, so the interval asked for is the one on
+   * screen and the one the chip names. Learned from the first series drawn at
+   * this width and remembered for the tab; `autoTick` re-reads it. */
+  const [autoTick, setAutoTick] = useState(0)
+  const autoInterval = useMemo(
+    () => rememberedInterval(range, symbol, fitCount),
+    [range, symbol, fitCount, autoTick])  // eslint-disable-line react-hooks/exhaustive-deps
+  const requestedInterval = wantedInterval ?? autoInterval
   /** Pin `iv` for the current range; "" (or null) releases the range back
    * to its default. */
   const pinInterval = (iv: string | null) => {
@@ -252,7 +265,7 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
    * keep-the-old-series-while-loading and loading flag were all reimplementing
    * what the query layer already does — and which, being one-shot, left the
    * chart frozen at whatever moment the page was opened. */
-  const { data, isFetching, error, isPlaceholderData } = useChartSeries(symbol, range, wantedInterval)
+  const { data, isFetching, error, isPlaceholderData } = useChartSeries(symbol, range, requestedInterval)
   // The reader asked for another range or bar and the OLD series is still on
   // screen while the new one loads (2026-10-05, the owner: pressing 3M or 6M
   // gave no sign it was working). The tile says so, over the old series.
@@ -262,7 +275,7 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
   // the error and goes back to pending on every refresh of a series that has
   // never loaded, so the message showed for a second between 30-second
   // polls and the rest of the time the tile said it was still loading.
-  const failKey = `${symbol}|${range}|${wantedInterval ?? ""}`
+  const failKey = `${symbol}|${range}|${requestedInterval ?? ""}`
   const [failed, setFailed] = useState<{ key: string; msg: string } | null>(null)
   useEffect(() => {
     if (error) setFailed({ key: failKey, msg: String((error as Error).message ?? error) })
@@ -276,6 +289,19 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
   useEffect(() => {
     if (data?.plan_note) void qc.invalidateQueries({ queryKey: keys.chartCapabilities })
   }, [data?.plan_note, qc])
+
+  // Pick the bar that fits, from the series the range actually returned: how
+  // many bars a stock prints overnight, or a coin at all, is a fact of the
+  // series, so it is counted rather than estimated from a calendar. Only for
+  // an unpinned range, only from a settled series, and only once the canvas
+  // has said how wide it is.
+  useEffect(() => {
+    if (wantedInterval || !fitCount || isPlaceholderData || !data?.interval || !data.bars?.length) return
+    const times = data.bars.map(b => b.t)
+    const inRange = times.slice(focusIndex(times, range))
+    const pick = fittingInterval(inRange, data.interval, data.intervals ?? [], fitCount)
+    if (rememberInterval(range, symbol, fitCount, pick)) setAutoTick(t => t + 1)
+  }, [wantedInterval, fitCount, isPlaceholderData, data, range, symbol])
 
   // Adopt whatever the server chose, so the toolbar reports the series
   // actually on screen. No refetch loop: `wantedInterval` stays null while
@@ -384,6 +410,13 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
    * moment the canvas resets there are no pages yet, so the index holds. */
   const focusFrom = useMemo(
     () => pages.bars.length + focusIndex((data?.bars ?? []).map(b => b.t), range), [data?.bars, range, pages.bars.length])
+  /** The chart's own sentence when the range holds more bars than fit: a bar
+   * picked by hand is never merged to make it fit (lib/chartFit). */
+  const fitNote = useMemo(() => {
+    if (!fitCount || !data?.bars?.length) return null
+    const inRange = data.bars.length - (focusFrom - pages.bars.length)
+    return fitNoteFor(inRange, fitCount, data.interval_label ?? data.interval ?? interval)
+  }, [fitCount, data, focusFrom, pages.bars.length, interval])
 
   /** The series WITHOUT the live tick: pages plus the poll. Everything
    * derived by walking the whole series — indicators, panes, the
@@ -558,7 +591,7 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
     provisional: replay.active ? [] : provisional,
     symbol, slot, applyPrefs, snapshotPrefs, replaceIndicators,
     range, setRange, pickRange, type, setType, scale, setScale, percentFrom, percentPicked, setPercentFrom,
-    loadHistory, historyLoading: pages.loading, historyDone: pages.done, historyNote: pages.note, focusFrom, seriesId: seriesKey,
+    loadHistory, historyLoading: pages.loading, historyDone: pages.done, historyNote: pages.note, focusFrom, fitNote, setFitCount, seriesId: seriesKey,
     timeZone, setTimeZone, priceLine, setPriceLine, viewRef,
     interval, setInterval, intervalPinned, setIntervalPinned, pinInterval, intervalByRange,
     indicators, addIndicator, updateIndicator, removeIndicator,

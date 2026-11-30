@@ -303,7 +303,7 @@ export function ChartToolbar({
             })}
             <div className="my-1 h-px bg-border" />
             <Item selected={!pinned} onClick={() => { onInterval(""); close() }}>
-              Finest for this range
+              Finest that fits this chart
             </Item>
             {planNote ? (
               <p className="px-3 py-1 text-label leading-snug text-warn">{planNote}</p>

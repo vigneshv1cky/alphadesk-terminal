@@ -2,6 +2,7 @@ import { useCallback, useEffect } from "react"
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
 import { on, type ChartRange, type MetricPeriod } from "@/lib/api"
 import { loadChartPrefs } from "@/lib/chartPrefs"
+import { rememberedInterval } from "@/lib/chartFit"
 import { useLiveEnabled } from "@/lib/liveState"
 import { watch } from "@/lib/liveStream"
 
@@ -347,7 +348,8 @@ export function usePrefetchChart() {
     const sym = symbol.toUpperCase()
     if (!sym) return
     const prefs = loadChartPrefs(0)
-    const interval = prefs.intervalByRange[prefs.range] ?? null
+    // The board's bar for this range: the pinned one, else the one that fit last (lib/chartFit).
+    const interval = prefs.intervalByRange[prefs.range] ?? rememberedInterval(prefs.range, sym, 0)
     void qc.prefetchQuery({
       queryKey: keys.chart(sym, prefs.range, interval),
       queryFn: ({ signal }) => on(signal).chartRange(sym, prefs.range, interval ?? undefined),

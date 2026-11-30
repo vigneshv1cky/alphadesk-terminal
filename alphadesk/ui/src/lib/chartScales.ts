@@ -12,6 +12,8 @@
  * close, which is what a reader expects.
  */
 
+import { MIN_BAR_PX } from "./chartFit.ts"
+
 export type Scale = {
   /** Index of the leftmost visible bar; fractional while panning. */
   from: number
@@ -203,17 +205,22 @@ export const OVERSCROLL = 0.3
 /** The margin past the oldest bar the widest zoom keeps, as a share of the span. */
 export const LEFT_GAP = 0.05
 
-/** The widest a view may be: the whole series and the gaps beside it. Zooming
- * out stops there (2026-10-14, the owner: no growing without end). */
-export function maxSpan(total: number): number {
-  return Math.max(5, total * (1 + RIGHT_GAP + LEFT_GAP))
+/** The widest a view may be: the whole series and the gaps beside it, and —
+ * given the plot's `width` — never so many bars that they sit closer than
+ * MIN_BAR_PX apart. Zooming out stops at whichever comes first (2026-10-14,
+ * the owner: no growing without end; 2026-11-30: nothing is merged to make a
+ * crowded view fit, lib/chartFit). */
+export function maxSpan(total: number, width?: number): number {
+  const all = total * (1 + RIGHT_GAP + LEFT_GAP)
+  const fit = width && width > 0 ? width / MIN_BAR_PX : Infinity
+  return Math.max(5, Math.min(all, fit))
 }
 
 /** Zoom about a fixed bar index, so the bar under the cursor stays put — the
  * behaviour every charting tool has, and its absence is immediately obvious. */
 export function zoomAt(s: Scale, anchorIndex: number, factor: number, total: number): { from: number; to: number } {
   const span = s.to - s.from
-  const next = Math.max(5, Math.min(maxSpan(total), span * factor))
+  const next = Math.max(5, Math.min(maxSpan(total, s.width), span * factor))
   // THE ANCHOR IS A BAR, NOT A PIXEL (2026-09-16). Zooming out with the
   // cursor over the blank canvas past the live edge held THAT emptiness
   // still and pushed the series away from the axis, a little further on

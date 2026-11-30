@@ -22,7 +22,7 @@ import { paneExtent, sessionKind, sessionLayout } from "../../components/chart/p
 import {
   indexToX, xToIndex, priceToY, yToPrice, niceStep, priceTicks,
   padRange, padRangeInset, zoomAt, visibleExtent, scaledRange,
-  clampView,
+  clampView, maxSpan,
 } from "../chartScales.ts"
 
 let pass = 0, fail = 0
@@ -186,13 +186,13 @@ ok("a narrow log range falls back to the linear ladder", (() => {
   const t = priceTicksLog(100, 104)
   return t.length >= 3 && t[0] >= 100 && t[t.length - 1] <= 104
 })())
-ok("volume buckets hold still when the view moves one bar", (() => {
-  const entries = Array.from({ length: 400 }, (_, i) => ({ i, v: 1 + (i % 7), up: i % 2 === 0 }))
-  const a = volumeColumns(entries, { from: 0, to: 400, width: 200, height: 0, min: 0, max: 0 }, 200, 7)
-  const b = volumeColumns(entries, { from: 1, to: 401, width: 200, height: 0, min: 0, max: 0 }, 200, 7)
-  // Same buckets (same sums) — only their x moved by one bar's width.
-  const sumsA = a.map(c => c.v).join(","), sumsB = b.map(c => c.v).join(",")
-  return sumsA === sumsB && Math.abs((a[3].x - b[3].x) - 200 / 400) < 1e-6
+ok("volume columns hold still when the view moves one bar", (() => {
+  const entries = Array.from({ length: 140 }, (_, i) => ({ i, v: 1 + (i % 7), up: i % 2 === 0 }))
+  const a = volumeColumns(entries, { from: 0, to: 140, width: 420, height: 0, min: 0, max: 0 })
+  const b = volumeColumns(entries, { from: 1, to: 141, width: 420, height: 0, min: 0, max: 0 })
+  // One column per bar, the same values; only x moved by one bar's width.
+  return a.length === 140 && a.map(c => c.v).join(",") === b.map(c => c.v).join(",")
+    && Math.abs((a[3].x - b[3].x) - 3) < 1e-6
 })())
 
 
@@ -240,9 +240,10 @@ test("zooming out over blank canvas holds the live edge, not the emptiness", () 
   // the last bar sat a third of the way in and stayed there — the void in
   // the recording of 2026-09-16. Anchored at the newest bar instead, the gap
   // stays the same slice of the view, which is the same number of pixels.
+  // A plot wide enough (15,000px) that the 3px floor is not what stops it.
   let v = { from: 3_050, to: 4_050 }
   for (let i = 0; i < 3; i++) {
-    const s = { ...v, width: 900, height: 0, min: 0, max: 0 }
+    const s = { ...v, width: 15_000, height: 0, min: 0, max: 0 }
     v = zoomAt(s, 4_040, 2, 4_000)                    // cursor past the last bar
     const span = v.to - v.from
     assert.ok(Math.abs((v.to - 4_000) / span - 0.05) < 0.001,
@@ -251,6 +252,16 @@ test("zooming out over blank canvas holds the live edge, not the emptiness", () 
   // It zoomed out, and stopped at the whole series plus its two gaps
   // (2026-10-14): 4,000 bars x 1.10, not the 8,000 three turns would reach.
   assert.equal(v.to - v.from, 4_400)
+})
+
+test("zooming out stops when bars reach 3px apart, never by merging them", () => {
+  // 1,440 bars in a 420px plot: at most 140 fit, whatever the wheel does.
+  let v = { from: 1_340, to: 1_440 }
+  for (let i = 0; i < 10; i++) v = zoomAt({ ...v, width: 420, height: 0, min: 0, max: 0 }, 1_400, 2, 1_440)
+  assert.equal(v.to - v.from, 140)
+  assert.equal(maxSpan(1_440, 420), 140)
+  // With no width the old rule stands: the whole series and its gaps.
+  assert.equal(maxSpan(1_440), 1_440 * 1.1)
 })
 
 test("inside the series the bar under the cursor still stays put", () => {
