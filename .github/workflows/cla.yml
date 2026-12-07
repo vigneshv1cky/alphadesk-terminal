@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   cla:
-    if: github.event_name == 'pull_request_target' || github.event.issue.pull_request
+    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)
     runs-on: ubuntu-latest
     steps:
       # The default branch's copy of the check — never the pull request's.
