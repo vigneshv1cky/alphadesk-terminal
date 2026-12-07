@@ -286,13 +286,24 @@ ratio = 0.7,
  * Saturday and Sunday in New York are their own teal band (2026-09-19, the
  * owner's request): only coins trade then, and a weekend drawn as three
  * sessions' tints read as two ordinary days. Sunday from 20:00 stays the
- * overnight session, which opens the stock week then. On the IEX feed that is rare —
- * measured on a 5-session NVDA window, 1,559 regular bars against 8 pre-market
- * and no after-hours at all — so this will usually draw nothing. That is the
- * honest outcome: a band appears when the feed actually printed outside the
- * session, rather than being implied whenever the clock says it could have.
+ * overnight session, which opens the stock week then.
+ *
+ * A BAND APPEARS WHEN THE FEED ACTUALLY PRINTED THERE, never because the clock
+ * says it could have — measured on a 5-session NVDA window on the IEX feed,
+ * 1,559 regular bars against 8 pre-market and no after-hours at all. That was
+ * the common case until 2026-12-06, so this usually drew nothing; since the
+ * five NMS exchanges joined the night, the overnight band draws on every
+ * stock, with 2,172 SentinelOne prints in one 9pm–4am session. A band that
+ * stops appearing now means the feed stopped printing, not that the chart
+ * changed.
+ *
+ * THE FIRST HOUR OF THE NIGHT IS ITS OWN THING (2026-12-07): 20:00–21:00 ET is
+ * the exchanges' maintenance pause, when only the ATSs quote, so there is no
+ * consolidated price in it at all. It carries the night's hatch but its own
+ * name, so a band that looks like the rest of the night does not read as a
+ * market that was there.
  */
-export type SessionKind = "night" | "pre" | "regular" | "after" | "weekend"
+export type SessionKind = "night" | "paused" | "pre" | "regular" | "after" | "weekend"
 
 export type SessionLayout = {
   /** Runs of consecutive bars in one session kind, as [start, end] indices. */
@@ -301,14 +312,18 @@ export type SessionLayout = {
   dividers: number[]
 }
 
-/** The US equity day in ET, theirs' four sessions: overnight 20:00–04:00,
- * pre-market 04:00–09:30, regular 09:30–16:00, after-hours 16:00–20:00. */
+/** The US equity day in ET: overnight 20:00–04:00 — with its first hour,
+ * 20:00–21:00, the exchanges' pause — pre-market 04:00–09:30, regular
+ * 09:30–16:00, after-hours 16:00–20:00. */
 const NIGHT_END_MIN = 4 * 60
 const OPEN_MIN = 9 * 60 + 30
 const CLOSE_MIN = 16 * 60
 const NIGHT_START_MIN = 20 * 60
+/** The exchanges' overnight maintenance pause: ATSs only (2026-12-07). */
+const NIGHT_PAUSE_END_MIN = 21 * 60
 
 export function sessionKind(minuteOfDay: number): SessionKind {
+  if (minuteOfDay >= NIGHT_START_MIN && minuteOfDay < NIGHT_PAUSE_END_MIN) return "paused"
   if (minuteOfDay < NIGHT_END_MIN || minuteOfDay >= NIGHT_START_MIN) return "night"
   if (minuteOfDay < OPEN_MIN) return "pre"
   return minuteOfDay < CLOSE_MIN ? "regular" : "after"

@@ -1180,7 +1180,9 @@ export function ChartCanvas({
           const x1 = indexToX(s, b.to)
           if (x1 < 0 || x0 > seriesW) return null
           const name = b.kind === "pre" ? "Pre-market" : b.kind === "after" ? "After hours"
-            : b.kind === "weekend" ? "Weekend" : "Overnight"
+            : b.kind === "weekend" ? "Weekend"
+            // The 8–9pm hour is ATS-only by design: no consolidated price.
+            : b.kind === "paused" ? "Overnight · exchanges paused (ATS only)" : "Overnight"
           const left = Math.max(0, x0), right = Math.min(seriesW, x1)
           const w = Math.max(1, right - left)
           return (
@@ -1188,6 +1190,8 @@ export function ChartCanvas({
               {/* Stronger since 2026-10-15 (the owner: make the other hours more
                   prominent, in both themes): a faint ground under every band,
                   a darker one under weekends, and the hatch above at 22%. */}
+              {/* The pause carries the night's hatch and ground: it is a
+                  session, just one with no exchange in it (2026-12-07). */}
               <rect x={left} y={0} width={w} height={priceH} fill={ink ?? text} opacity={b.kind === "weekend" ? 0.06 : 0.025} />
               <rect x={left} y={0} width={w} height={priceH} fill={`url(#${clipId}-hatch)`}>
                 <title>{name}</title>
