@@ -568,6 +568,32 @@ def older_articles(user_id: str, before: str, limit: int = 100, query: str = "")
     return rows
 
 
+#: Headlines that name a list rather than a company. A per-symbol answer keeps
+#: a story only when the headline NAMES the company (2026-12-07): Finnhub's
+#: company endpoint returns every roundup that mentions the ticker — "12
+#: Information Technology Stocks Moving In Tuesday's Intraday Session" — and a
+#: panel of those says nothing about why the stock moved. Measured over a week
+#: on the owner's ten-name board, 309 Finnhub stories against fiscal.ai's 29;
+#: the difference was mostly this shape.
+def _names_the_company(symbol: str, title: str) -> bool:
+    """Whether a headline names the COMPANY the story is filed under — its
+    ticker as a whole word, or a distinctive word of its SEC name. A headline
+    that cannot be judged (empty) is kept: the ask was made for that symbol,
+    and dropping it would be a guess in the other direction."""
+    from alphadesk.config import company_name
+    from alphadesk.ingest.related_funds import company_word
+    t = (title or "").strip().lower()
+    if not t:
+        return True
+    if re.search(rf"\b{re.escape(symbol.lower())}\b", t):
+        return True
+    name = company_name(symbol)
+    if not name:
+        return True          # a fund or a coin: nothing to judge it by
+    word = company_word(name)
+    return bool(word and word.lower() in t)
+
+
 # A symbol's own ask at the vendor, remembered so a panel that refreshes every
 # minute does not repeat it. Keyed by reader, symbol and page edge.
 SYMBOL_ASK_TTL_S = 600.0
@@ -621,6 +647,9 @@ def symbol_articles(user_id: str, symbol: str, before: str | None, limit: int) -
         log.info("%s news from %s: %d stories since %s", symbol, row["provider"], len(got),
                  since.date().isoformat())
         dicts = _article_dicts(got, row["provider"])
+        # A roundup mentions the ticker in a list and says nothing about the
+        # company; the panel is why it moved, so those are dropped here.
+        dicts = [d for d in dicts if _names_the_company(symbol, d.get("title") or "")]
         # The vendor matched the symbol, but keeps only a story's first few
         # tickers, so a many-name story can arrive without it; it is about it.
         for d in dicts:

@@ -134,3 +134,21 @@ def test_the_market_data_key_can_be_given_to_the_news_feed(client, store, monkey
     store.set_user_key(uid, "news", "alpaca", vault.encrypt({"api_key": "keep", "api_secret": "keep"}), "eep")
     assert client.post("/api/keys/news/alpaca/use-market-data").status_code == 422
     assert vault.decrypt(store.get_user_keys(uid, "news")[0]["config"])["api_key"] == "keep"
+
+
+def test_a_symbol_answer_keeps_only_stories_that_name_the_company(monkeypatch):
+    """Finnhub's company endpoint returns every roundup the ticker appears in
+    (2026-12-07). A per-symbol panel is the answer to "why did it move", so a
+    story that names a list and not the company is dropped there."""
+    from alphadesk.ingest.news import _names_the_company
+
+    monkeypatch.setattr("alphadesk.config.company_name",
+                        lambda s: "Brand Engagement Network Inc." if s == "BNAI" else None)
+    assert _names_the_company("BNAI", "Brand Engagement Network to Host Earnings Call on December 7") is True
+    assert _names_the_company("BNAI", "BNAI files an 8-K") is True                 # the ticker itself
+    assert _names_the_company("BNAI", "12 Information Technology Stocks Moving In Friday's Session") is False
+    assert _names_the_company("BNAI", "Top US Stock Gainers and Losers in Today's Session") is False
+    # nothing to judge: kept, because the ask was made for that symbol
+    assert _names_the_company("BNAI", "") is True
+    # a symbol the SEC does not name is never judged
+    assert _names_the_company("ZZZZ", "Anything at all") is True
