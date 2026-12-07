@@ -155,7 +155,10 @@ ok("03:59 is overnight", sessionKind(3 * 60 + 59) === "night")
 ok("04:00 is pre-market", sessionKind(4 * 60) === "pre")
 ok("09:30 is regular", sessionKind(9 * 60 + 30) === "regular")
 ok("16:00 is after-hours", sessionKind(16 * 60) === "after")
-ok("20:00 is overnight", sessionKind(20 * 60) === "night")
+// 8–9pm ET is the exchanges' maintenance pause: ATSs only (2026-12-07).
+ok("20:00 is the overnight pause", sessionKind(20 * 60) === "paused")
+ok("20:59 is still the pause", sessionKind(20 * 60 + 59) === "paused")
+ok("21:00 is overnight", sessionKind(21 * 60) === "night")
 ok("a run of overnight bars becomes one night band", (() => {
   // 21:00 ET on a September day is 01:00Z the next day.
   const bars = ["2026-09-09T01:00:00Z", "2026-09-09T01:01:00Z", "2026-09-09T13:30:00Z"].map(t => ({ t }))
@@ -164,11 +167,16 @@ ok("a run of overnight bars becomes one night band", (() => {
 })())
 
 ok("Saturday and Sunday are the weekend band, until Sunday's overnight session", (() => {
-  // Sat 2026-09-19 12:00 ET = 16:00Z; Sun 19:59 ET = 23:59Z; Sun 20:00 ET = Mon 00:00Z; Mon 09:30 ET = 13:30Z.
-  const bars = ["2026-09-19T16:00:00Z", "2026-09-20T23:59:00Z", "2026-09-21T00:00:00Z", "2026-09-21T13:30:00Z"].map(t => ({ t }))
+  // Sat 2026-09-19 12:00 ET = 16:00Z; Sun 19:59 ET = 23:59Z; Sun 20:00 ET = Mon 00:00Z;
+  // Sun 21:00 ET = Mon 01:00Z; Mon 09:30 ET = 13:30Z. The week opens with the
+  // exchanges' 8–9pm pause, which is its own band (2026-12-07).
+  const bars = ["2026-09-19T16:00:00Z", "2026-09-20T23:59:00Z", "2026-09-21T00:00:00Z",
+                "2026-09-21T01:00:00Z", "2026-09-21T13:30:00Z"].map(t => ({ t }))
   const l = sessionLayout(bars)
-  return l.bands.length === 2 && l.bands[0].kind === "weekend" && l.bands[0].from === 0 && l.bands[0].to === 2
-    && l.bands[1].kind === "night" && l.bands[1].from === 2 && l.bands[1].to === 3
+  return l.bands.length === 3
+    && l.bands[0].kind === "weekend" && l.bands[0].from === 0 && l.bands[0].to === 2
+    && l.bands[1].kind === "paused" && l.bands[1].from === 2 && l.bands[1].to === 3
+    && l.bands[2].kind === "night" && l.bands[2].from === 3 && l.bands[2].to === 4
 })())
 
 import { priceTicksLog } from "../chartScales.ts"
