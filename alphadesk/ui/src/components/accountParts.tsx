@@ -67,12 +67,15 @@ export const Heading = ({ children }: { children: React.ReactNode }) => <span cl
 /** A status word in a table cell or a panel header: connected, the plan,
  * how a feed arrives. Tinted, never a filled block, so a column of them
  * reads as a column of facts rather than of buttons. */
-export function Pill({ tone, children }: { tone: "gain" | "warn" | "info" | "muted"; children: React.ReactNode }) {
+export function Pill({ tone, children }: { tone: "gain" | "warn" | "info" | "muted" | "loss"; children: React.ReactNode }) {
   const cls = {
     gain: "bg-gain-tint text-gain",
     warn: "bg-warn-tint text-warn",
     info: "bg-info-tint text-info",
     muted: "bg-surface text-muted-foreground",
+    // A key the vendor REFUSED is not a plan state (2026-12-07): it is the
+    // reader's own credential failing, so it reads in the app's loss colour.
+    loss: "bg-loss/10 text-loss",
   }[tone]
   return (
     <span className={`inline-flex h-[20px] items-center whitespace-nowrap rounded-xs px-2 text-label font-semibold ${cls}`}>

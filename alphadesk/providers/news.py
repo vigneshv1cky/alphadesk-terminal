@@ -168,8 +168,17 @@ class AlpacaNews:
 
     name = "alpaca"
     # Benzinga articles arrive with full HTML content; stripped to plain
-    # text at ingestion (see _strip_html).
+    # text at ingestion (see _strip_html). (The publisher set is Alpaca's own
+    # aggregation and is not configurable here: since about 2026-11-19 it has
+    # been fiscal.ai alone, which is why a reader can keep these prices and
+    # drop this news feed — Finnhub's company news now answers the symbol ask
+    # too, 2026-12-07.)
     capabilities = ("summaries", "full_bodies", "images", "bylines")
+    #: The three declarations ingest/news.py reads instead of sniffing the
+    #: signature (2026-12-07). See FinnhubNews's docstring.
+    READS_SYMBOL = True
+    PAGES_BACK = True
+    READS_CRYPTO = True
 
     def __init__(self, *, api_key: str | None = None, api_secret: str | None = None) -> None:
         self.key = (api_key or "").strip()
@@ -287,7 +296,7 @@ def _get_json(url: str, headers: dict[str, str] | None = None, timeout: float = 
 
 
 class FinnhubNews:
-    """Finnhub general market news. Config: the user's Finnhub key.
+    """Finnhub market news, two ways. Config: the user's Finnhub key.
 
     The `/news?category=general` firehose tags articles sparsely — `related`
     carries tickers only when Finnhub links the story to companies, and
@@ -295,17 +304,39 @@ class FinnhubNews:
     symbol. A Finnhub-only window is therefore thinner than a Polygon one;
     as a second feed merged alongside another it earns its place. The token
     travels as a header, never in the URL.
+
+    AND ONE SYMBOL AT A TIME (`/company-news`, 2026-12-07). This is the half
+    that matters to a reader trading a handful of small caps: a quiet name is
+    absent from any feed's newest slice of everything, and the firehose tags
+    most small-cap stories not at all. Finnhub's company endpoint answers one
+    symbol over a date range with real-time updates on its FREE plan, so it
+    now answers the symbol ask that only Alpaca could before — which is what
+    lets a reader drop Alpaca's news (fiscal.ai alone since 2026-11-19)
+    without losing their own names. Its free history is a year, so a wider
+    window is clamped. It CANNOT page backwards (the firehose has no date
+    filter) and carries no crypto, so both are declared false rather than left
+    to a parameter sniff that would read the signature as a promise.
     """
 
     name = "finnhub"
     capabilities = ("summaries", "images")
+    #: Read by ingest/news.py — see the class docstring for why a declaration
+    #: says more than a signature here.
+    READS_SYMBOL = True
+    PAGES_BACK = False
+    READS_CRYPTO = False
+    #: The free plan keeps a year of company news; anything wider is clamped.
+    COMPANY_NEWS_MAX_DAYS = 365
 
     def __init__(self, *, api_key: str | None = None, api_secret: str | None = None) -> None:
         self.api_key = (api_key or "").strip()
 
-    def fetch(self, since: datetime, limit: int = 200) -> list[Article]:
+    def fetch(self, since: datetime, limit: int = 200, until: datetime | None = None,
+              symbols: list[str] | None = None) -> list[Article]:
         if not self.api_key:
             raise ProviderError("no Finnhub key")
+        if symbols:
+            return self._company_news(since, limit, until, symbols)
         try:
             items = _get_json("https://finnhub.io/api/v1/news?category=general",
                               headers={"X-Finnhub-Token": self.api_key})
@@ -337,6 +368,62 @@ class FinnhubNews:
             ))
             if len(out) >= limit:
                 break
+        return out
+
+    def _company_news(self, since: datetime, limit: int, until: datetime | None,
+                      symbols: list[str]) -> list[Article]:
+        """One symbol's own stories over a date range, newest first. The same
+        item shape as the firehose, so nothing downstream can tell which half
+        of this feed answered except by the tickers it carries."""
+        from datetime import timedelta
+        from urllib.parse import urlencode
+
+        edge = until or datetime.now(timezone.utc)
+        floor_at = edge - timedelta(days=self.COMPANY_NEWS_MAX_DAYS)
+        start = since if since > floor_at else floor_at
+        floor = since.timestamp()
+        out: list[Article] = []
+        seen: set[str] = set()
+        for raw in symbols:
+            sym = str(raw or "").strip().upper()
+            if not sym:
+                continue
+            qs = urlencode({"symbol": sym, "from": start.date().isoformat(),
+                            "to": edge.date().isoformat()})
+            try:
+                items = _get_json(f"https://finnhub.io/api/v1/company-news?{qs}",
+                                  headers={"X-Finnhub-Token": self.api_key})
+            except ProviderError as exc:
+                raise ProviderError(f"finnhub company news failed: {exc}") from exc
+            if not isinstance(items, list):
+                continue
+            for a in items[:_MAX_SCAN]:
+                if not isinstance(a, dict):
+                    continue
+                ts = a.get("datetime") or 0
+                if not isinstance(ts, (int, float)) or ts < floor:
+                    continue
+                title = (a.get("headline") or "").strip()
+                art_id = str(a.get("id") or "")
+                if not (art_id and title) or art_id in seen:
+                    continue
+                seen.add(art_id)
+                related = [t.strip().upper() for t in str(a.get("related") or "").split(",") if t.strip()]
+                # The ask named the symbol; the story is about it whether or
+                # not the feed's own tag list kept it.
+                tickers = [sym, *(t for t in related if t != sym)][:MAX_STORY_TICKERS]
+                out.append(Article(
+                    id=f"finnhub-{art_id}",
+                    title=title,
+                    url=a.get("url") or "",
+                    published_at=datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(),
+                    symbols=tickers,
+                    summary=(a.get("summary") or "")[:4000],
+                    source=a.get("source") or "Finnhub",
+                    image_url=a.get("image") or "",
+                ))
+                if len(out) >= limit:
+                    return out
         return out
 
 

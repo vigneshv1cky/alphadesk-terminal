@@ -223,10 +223,17 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                     const free = v.serves.filter(x => x.tier === "free").length
                     const labels = v.serves.map(x => x.label)
                     const plan = row && v.plan ? v.plan : null
+                    // A REFUSED KEY IS NOT A FREE PLAN (2026-12-07): the probe
+                    // read a 401 as a plan refusal, so a revoked or
+                    // paper-account key told the reader to buy a plan he
+                    // already had.
+                    const planRefused = plan?.refused === "auth"
                     const planText = plan
-                      ? (plan.realtime
-                        ? `Real-time plan: prices, charts${plan.options === "indicative" ? "" : " and options"} from every exchange${plan.options === "indicative" ? "; options still indicative (sign the OPRA agreement)" : ""}`
-                        : "Free plan: live prices from one exchange, charts 15 minutes behind, options indicative — Algo Trader Plus makes them real-time")
+                      ? (planRefused
+                        ? "Alpaca refused this key: wrong account, a revoked key, or a paper-trading key. The market-data plan belongs to the LIVE account the key came from."
+                        : plan.realtime
+                          ? `Real-time plan: prices, charts${plan.options === "indicative" ? "" : " and options"} from every exchange${plan.options === "indicative" ? "; options still indicative (sign the OPRA agreement)" : ""}`
+                          : "Free plan: live prices from one exchange, charts 15 minutes behind, options indicative — Algo Trader Plus makes them real-time")
                       : undefined
                     return (
                       <TR key={v.name}>
@@ -244,7 +251,7 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                         <TD title={scraped ? "Read from a public page, not delivered under a key — asked only where no vendor you keyed carries the panel" : planText}>
                           {scraped ? (row ? <Pill tone="warn">Scraped</Pill> : <Pill tone="muted">Off</Pill>)
                             : !row ? <Pill tone="muted">Not connected</Pill>
-                            : plan ? <Pill tone={plan.realtime ? "gain" : "warn"}>{plan.realtime ? "Real-time" : "Free plan"}</Pill>
+                            : plan ? <Pill tone={planRefused ? "loss" : plan.realtime ? "gain" : "warn"}>{planRefused ? "Key refused" : plan.realtime ? "Real-time" : "Free plan"}</Pill>
                             : <Pill tone="gain">Connected</Pill>}
                         </TD>
                         <TD align="right">
@@ -280,6 +287,7 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                 const scraped = v.official === false
                 const free = v.serves.filter(x => x.tier === "free").length
                 const plan = row && v.plan ? v.plan : null
+                const planRefused = plan?.refused === "auth"
                 return (
                   <Row key={v.name} label={v.label} actions={scraped ? (
                     row
@@ -293,7 +301,7 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                       {row && !scraped && <span className="num text-foreground">····{row.key_hint}</span>}
                       {scraped ? (row ? <Pill tone="warn">Scraped</Pill> : <Pill tone="muted">Off</Pill>)
                         : !row ? <Pill tone="muted">Not connected</Pill>
-                        : plan ? <Pill tone={plan.realtime ? "gain" : "warn"}>{plan.realtime ? "Real-time" : "Free plan"}</Pill>
+                        : plan ? <Pill tone={planRefused ? "loss" : plan.realtime ? "gain" : "warn"}>{planRefused ? "Key refused" : plan.realtime ? "Real-time" : "Free plan"}</Pill>
                         : <Pill tone="gain">Connected</Pill>}
                     </span>
                     <span className="mt-1 block text-caption">
