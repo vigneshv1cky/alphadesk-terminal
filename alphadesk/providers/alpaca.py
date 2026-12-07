@@ -9,8 +9,11 @@ What a FREE Alpaca key serves, measured the same day on a basic-plan key:
     refusal, asks again ending 15 minutes back and says the series is
     delayed. One tape either way — no IEX bars are stitched onto SIP bars,
     which is the volume-scale mixing that drew 2,000x spikes once.
-  * The overnight session (Blue Ocean, "boats"), unioned onto intraday
-    series: its own venue, the whole of that session.
+  * The overnight session, unioned onto intraday series. It was Blue Ocean's
+    alone ("boats") until five NMS exchanges joined the night on 2026-12-06;
+    the two feeds do not overlap, so the consolidated print is read first and
+    the overnight venue fills only what it has nothing for (see
+    _overnight_trades, measured 2026-12-07).
   * Snapshots on the IEX feed: the live last trade and quote from one
     exchange, which is what a live price tag needs.
   * The screener: most active by volume, and the day's gainers and losers.
@@ -342,16 +345,22 @@ def snapshot_dollar_rows(snaps: dict[str, dict], today: date) -> list[dict]:
 
 
 def apply_overnight_trades(rows: list[dict], trades: dict[str, dict]) -> int:
-    """Price rows from the overnight venue's latest trades (2026-10-12).
+    """Price rows from the night session's latest prints (2026-10-12,
+    widened 2026-12-07).
 
-    The consolidated tape stops at eight in the evening; from then until four
-    in the morning the only trading is on the overnight venue, which the
-    snapshots do not read, so the list stood still at the last after-hours
-    print and called itself "Overnight". A row takes its overnight trade when
-    that trade is newer than the price it shows, measured from the closed
-    session's own close, and says so (`overnight`, `extended_at`). Volume and
-    dollars traded stay the closed session's: the overnight venue trades a
-    sliver of a day and would rank nothing. Returns how many rows moved. Pure."""
+    The snapshots stop at eight in the evening, so the list stood still at the
+    last after-hours print and called itself "Overnight". A row takes a night
+    print when it is newer than the price it shows, measured from the closed
+    session's own close, and says so (`overnight`, `extended_at`).
+
+    WHICH VENUE'S PRINT IS NOT THE CALLER'S QUESTION: since 2026-12-06 the
+    night belongs to five NMS exchanges as well as the overnight ATSs, and the
+    consolidated feed carries the exchanges while the overnight feed carries
+    Blue Ocean and nothing else. `_overnight_trades` merges the two, and this
+    function only decides whether the print it is handed is newer than the
+    price on the row. Volume and dollars traded stay the closed session's: the
+    night trades a sliver of a day and would rank nothing. Returns how many
+    rows moved. Pure."""
     from alphadesk.config import ET
     moved = 0
     for r in rows:
@@ -1566,9 +1575,25 @@ class AlpacaPrices:
         return rows
 
     def _overnight_trades(self, symbols: list[str]) -> dict[str, dict]:
-        """The overnight venue's latest trade per symbol, 500 to a request,
+        """The night session's latest print per symbol, 500 to a request,
         while that session runs; {} at any other time or on any failure (the
-        list then keeps its after-hours prices, as before). Kept 30 s."""
+        list then keeps its after-hours prices, as before). Kept 30 s.
+
+        ONE VENUE WAS THE WHOLE OF IT, UNTIL 2026-12-06 (measured 2026-12-07).
+        Overnight equities used to be Blue Ocean's alone, so this read the
+        overnight feed and that was the session. Five NMS exchanges joined the
+        night that day and their prints go to the CONSOLIDATED feed, which does
+        not carry Blue Ocean: over 9pm–4am on the first 23/5 night the
+        consolidated feed held 2,172 SentinelOne prints and 158,864 shares with
+        no "B" print at all, while the overnight feed held 222 prints and
+        12,392 shares, every one of them "B". BNAI's two reads priced the same
+        night 2.9% apart. So the consolidated print is asked for FIRST and
+        Blue Ocean only fills the symbols it has nothing for.
+
+        The consolidated LATEST trade is a paid-plan call; on the free plan a
+        twenty-minute window of its trades is read instead, which the same key
+        may have (that history is past the fifteen-minute hold-back), and its
+        newest print per symbol is used."""
         from alphadesk.config import session_label
         if session_label() != "Overnight" or not symbols:
             return {}
@@ -1578,18 +1603,55 @@ class AlpacaPrices:
         if hit and hit[1] == key and time.time() - hit[0] < 30:
             return hit[2]
         parts = [list(key[i:i + 500]) for i in range(0, len(key), 500)]
+        consolidated = self._consolidated_night_trades(parts)
 
-        def one(part: list[str]) -> dict:
+        def boats(part: list[str]) -> dict:
             try:
                 return (self._data_get("/v2/stocks/trades/latest", symbols=",".join(part), feed="boats") or {}).get("trades") or {}
             except Exception as exc:
                 log.info("alpaca overnight latest trades: %s", exc)
                 return {}
+        out: dict[str, dict] = dict(consolidated)
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for part, got in zip(parts, ex.map(boats, parts)):
+                for sym, trade in got.items():
+                    if sym not in out:
+                        out[sym] = trade
+        self._night_trades = (time.time(), key, out)
+        return out
+
+    def _consolidated_night_trades(self, parts: list[list[str]]) -> dict[str, dict]:
+        """The night's consolidated print per symbol: the latest trade on a
+        paid key, else the newest print in a trailing window on a free one.
+        Never raises — a night read is an improvement on the list, not a
+        condition of it."""
+        from concurrent.futures import ThreadPoolExecutor
         out: dict[str, dict] = {}
+        paid = self.stock_feed() == "sip"
+
+        def one(part: list[str]) -> dict:
+            joined = ",".join(part)
+            try:
+                if paid:
+                    got = self._data_get("/v2/stocks/trades/latest", symbols=joined, feed="sip") or {}
+                    return got.get("trades") or {}
+                from datetime import timedelta
+                start = (datetime.now(timezone.utc) - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                got = self._data_get("/v2/stocks/trades", symbols=joined, feed="sip",
+                                     start=start, limit=10000) or {}
+            except Exception as exc:
+                log.info("alpaca consolidated night trades: %s", exc)
+                return {}
+            newest: dict[str, dict] = {}
+            for sym, prints in (got.get("trades") or {}).items():
+                for p in prints or []:
+                    seen = newest.get(sym)
+                    if seen is None or str(p.get("t") or "") > str(seen.get("t") or ""):
+                        newest[sym] = p
+            return newest
         with ThreadPoolExecutor(max_workers=4) as ex:
             for got in ex.map(one, parts):
                 out.update(got)
-        self._night_trades = (time.time(), key, out)
         return out
 
     def day_changes(self, symbols: list[str]) -> dict[str, dict] | None:
