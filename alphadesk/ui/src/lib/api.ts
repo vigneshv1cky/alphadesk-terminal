@@ -656,7 +656,13 @@ export interface DataVendors {
     }
     serves: { surface: string; label: string; tier: "free" | "paid" }[]
     /** What the connected key's plan delivers; Alpaca only. */
-    plan?: { realtime: boolean; stocks: "sip" | "iex"; options: "opra" | "indicative" | null; chart_delay_minutes: number } | null
+    plan?: {
+      realtime: boolean; stocks: "sip" | "iex"; options: "opra" | "indicative" | null; chart_delay_minutes: number
+      /** Why the key is not on the paid plan: "auth" = the key itself was refused
+       * (revoked, wrong account, paper account); "plan" = a good key without the
+       * entitlement. Null on a paid key (2026-12-07). */
+      refused?: "auth" | "plan" | null
+    } | null
   }[]
 }
 

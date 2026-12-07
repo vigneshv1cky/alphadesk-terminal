@@ -507,6 +507,23 @@ def _is_plan_refusal(exc: Exception) -> bool:
     return getattr(exc, "status_code", None) in (401, 402, 403) or "subscription" in msg or "not permit" in msg
 
 
+def refusal_kind(exc: Exception) -> str:
+    """WHY a key is not on the paid plan: "auth" when the credentials were
+    refused outright, "plan" when they are accepted and the plan does not
+    include consolidated data (2026-12-07).
+
+    The two were the same thing to the plan probe until a reader replaced a
+    revoked key and the Account page went on saying "Free plan" — the one
+    reading that tells him to go and buy a plan he already had. A 401 is
+    never a plan: it is a wrong, revoked or paper-account key."""
+    msg = str(exc).lower()
+    if getattr(exc, "status_code", None) == 401:
+        return "auth"
+    if "unauthor" in msg or "forbidden" in msg or "invalid key" in msg or "401" in msg:
+        return "auth"
+    return "plan"
+
+
 def _is_recent_sip_refusal(exc: Exception) -> bool:
     return "recent sip" in str(exc).lower()
 
@@ -549,6 +566,8 @@ class AlpacaPrices:
         self._recent_sip: bool | None = None
         # (checked_at, verdict) for the live stock feed and the options feed.
         self._stock_feed_seen: tuple[float, str] | None = None
+        #: "auth" or "plan" when the feed probe was refused — see refusal_kind.
+        self._feed_refusal: str | None = None
         self._opra_seen: tuple[float, bool] | None = None
 
     # ── clients ────────────────────────────────────────────────────────────
@@ -625,6 +644,7 @@ class AlpacaPrices:
             client = self._client("stock")
             _sip_call(lambda: client.get_stock_latest_trade(StockLatestTradeRequest(symbol_or_symbols="SPY", feed=DataFeed.SIP)))
             feed = "sip"
+            self._feed_refusal = None
         except ProviderError:
             raise
         except Exception as exc:
@@ -632,6 +652,7 @@ class AlpacaPrices:
                 log.debug("alpaca plan probe: %s", exc)
                 return "iex"
             feed = "iex"
+            self._feed_refusal = refusal_kind(exc)
         self._stock_feed_seen = (time.time(), feed)
         self._recent_sip = feed == "sip"
         return feed
@@ -643,7 +664,11 @@ class AlpacaPrices:
         opra = self._opra_seen[1] if self._opra_seen else None
         return {"realtime": feed == "sip", "stocks": feed,
                 "options": None if opra is None else "opra" if opra else "indicative",
-                "chart_delay_minutes": 0 if feed == "sip" else SIP_DELAY_MIN}
+                "chart_delay_minutes": 0 if feed == "sip" else SIP_DELAY_MIN,
+                # None on a paid key. "auth" means the key itself was refused,
+                # "plan" that a good key lacks the entitlement — the difference
+                # between replacing a key and buying a plan.
+                "refused": None if feed == "sip" else (self._feed_refusal or "plan")}
 
     # ── corporate actions ──────────────────────────────────────────────────
 

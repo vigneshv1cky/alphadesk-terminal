@@ -657,3 +657,46 @@ def test_a_body_cut_short_is_a_provider_error_not_a_crash(monkeypatch):
         prices._get_json("https://example.test/x", {})
     with pytest.raises(ProviderError):
         prices._get_text("https://example.test/x")
+
+
+class TestAlpacaPlanProbe:
+    """WHY a key is not on the paid plan (2026-12-07). A revoked or
+    paper-account key used to read exactly like a free plan, so the Account
+    page told a reader to buy a plan he already had."""
+
+    def test_refusal_kind_separates_a_refused_key_from_a_cheap_plan(self):
+        from alphadesk.providers.alpaca import refusal_kind
+
+        class Unauthorised(Exception):
+            status_code = 401
+
+        class NoEntitlement(Exception):
+            status_code = 403
+
+        assert refusal_kind(Unauthorised("unauthorized")) == "auth"
+        assert refusal_kind(Exception("401 Client Error: Unauthorized")) == "auth"
+        assert refusal_kind(NoEntitlement("subscription does not permit querying recent SIP data")) == "plan"
+
+    def test_plan_reports_the_refusal_and_a_working_key_reports_none(self):
+        from alphadesk.providers import alpaca as mod
+
+        class Unauthorised(Exception):
+            status_code = 401
+
+        class Client:
+            def __init__(self, exc): self.exc = exc
+
+            def get_stock_latest_trade(self, _req):
+                if self.exc:
+                    raise self.exc
+                return object()
+
+        provider = mod.AlpacaPrices(api_key="k", api_secret="s")
+        provider._client = lambda _kind, _e=Unauthorised("unauthorized"): Client(_e)
+        plan = provider.plan()
+        assert plan["stocks"] == "iex" and plan["refused"] == "auth"
+
+        paid = mod.AlpacaPrices(api_key="k", api_secret="s")
+        paid._client = lambda _kind: Client(None)
+        plan = paid.plan()
+        assert plan["realtime"] is True and plan["refused"] is None
