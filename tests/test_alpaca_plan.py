@@ -652,3 +652,57 @@ def test_a_quote_overnight_takes_the_overnight_venues_trade(monkeypatch):
     monkeypatch.setattr(a, "_overnight_trades", lambda syms: {})
     q = a.quotes(["NVDA"])["NVDA"]
     assert q["price"] == 229.33 and q["overnight"] is False and q["quote_source"] == "Alpaca · real-time consolidated"
+def test_the_night_reads_the_consolidated_print_before_the_overnight_venue(monkeypatch):
+    """2026-12-07, measured on the first 23/5 night: the consolidated feed
+    carries the five NMS exchanges and none of Blue Ocean, whose prints are on
+    the overnight feed alone. So the consolidated print wins and the overnight
+    venue fills only the symbols it has nothing for."""
+    from alphadesk.config import session_label
+    from alphadesk.providers.alpaca import AlpacaPrices
+
+    monkeypatch.setattr("alphadesk.providers.alpaca.session_label", lambda *a: "Overnight", raising=False)
+    monkeypatch.setattr("alphadesk.config.session_label", lambda *a: "Overnight")
+    calls = []
+
+    a = AlpacaPrices(api_key="k", api_secret="s")
+    monkeypatch.setattr(a, "stock_feed", lambda: "sip")
+    def fake_get(path, **params):
+        calls.append((path, params.get("feed")))
+        if path == "/v2/stocks/trades/latest" and params.get("feed") == "sip":
+            return {"trades": {"S": {"p": 32.50, "t": "2026-12-07T08:59:51Z"}}}
+        if path == "/v2/stocks/trades/latest" and params.get("feed") == "boats":
+            return {"trades": {"S": {"p": 32.44, "t": "2026-12-07T08:55:03Z"},
+                               "BNAI": {"p": 13.37, "t": "2026-12-07T08:41:42Z"}}}
+        return {}
+    monkeypatch.setattr(a, "_data_get", fake_get)
+
+    got = a._overnight_trades(["S", "BNAI"])
+    assert got["S"]["p"] == 32.50                     # the exchange print, not Blue Ocean's
+    assert got["BNAI"]["p"] == 13.37                  # the only feed that had it
+    assert ("/v2/stocks/trades/latest", "sip") in calls
+    assert ("/v2/stocks/trades/latest", "boats") in calls
+
+
+def test_a_free_key_reads_a_window_of_consolidated_trades_and_takes_the_newest(monkeypatch):
+    """The consolidated LATEST trade is a paid call; the free plan may still
+    read its history, so a trailing window is walked and the newest print in it
+    is the one used."""
+    from alphadesk.providers.alpaca import AlpacaPrices
+
+    monkeypatch.setattr("alphadesk.config.session_label", lambda *a: "Overnight")
+    a = AlpacaPrices(api_key="k", api_secret="s")
+    monkeypatch.setattr(a, "stock_feed", lambda: "iex")
+    seen = {}
+    def fake_get(path, **params):
+        seen[path] = params
+        if path == "/v2/stocks/trades":
+            return {"trades": {"S": [{"p": 32.40, "t": "2026-12-07T08:40:00Z"},
+                                     {"p": 32.51, "t": "2026-12-07T08:58:00Z"},
+                                     {"p": 32.47, "t": "2026-12-07T08:50:00Z"}]}}
+        return {"trades": {}}
+    monkeypatch.setattr(a, "_data_get", fake_get)
+
+    got = a._overnight_trades(["S"])
+    assert got["S"]["p"] == 32.51                     # the newest print in the window
+    assert seen["/v2/stocks/trades"].get("feed") == "sip"
+    assert seen["/v2/stocks/trades"].get("start")
