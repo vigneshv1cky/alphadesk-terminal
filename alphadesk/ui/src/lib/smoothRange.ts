@@ -17,17 +17,30 @@ export function easeRange(cur: Range, target: Range, factor: number): Range {
   return { min: cur.min + (target.min - cur.min) * factor, max: cur.max + (target.max - cur.max) * factor }
 }
 
-/** The range to settle on: it GROWS at once to hold the target, and only SHRINKS
- * when the old range has become much larger than the target needs (2026-10-05,
- * the owner: the chart shakes). The axis used to refit to the bars on screen at
- * every step, so a small change in what was visible stretched and squeezed it.
- * Here a small move leaves the axis where it is; a large one resets it. Pure. */
-export function settleRange(held: Range, target: Range, shrinkAbove = 1.35): Range {
+/** The range to settle on: the axis HOLDS through a tick, GROWS when the bars
+ * leave it, and only SHRINKS when the old range has become much larger than the
+ * target needs (2026-10-05 and 2026-12-07, the owner: the chart shakes).
+ *
+ * It used to take the union of the held range and the target every time, which
+ * grows by a sliver on EVERY new tick-extreme — the live last bar sits at the
+ * fit's own edge by construction — so the scale moved a few pixels twice a
+ * second and the whole plot bobbed. Measured from the owner's screen recording
+ * at 54fps: the candle area was still on most frames and then translated by
+ * more than 3px in bursts about half a second apart. SLACK is the hysteresis
+ * that stops it: the axis keeps its range while the new fit stays within
+ * `slack` of its span, so an ordinary tick moves nothing, and a real break
+ * (a new high by more than that) still grows the axis to hold it. Pure. */
+export function settleRange(held: Range, target: Range, shrinkAbove = 1.35, slack = 0.03): Range {
   if (![held.min, held.max, target.min, target.max].every(Number.isFinite)) return target
   const need = target.max - target.min
   if (need <= 0) return target
-  const union = { min: Math.min(held.min, target.min), max: Math.max(held.max, target.max) }
-  return (union.max - union.min) > need * shrinkAbove ? target : union
+  const margin = need * slack
+  const fits = held.min <= target.min + margin && held.max >= target.max - margin
+  if (fits) {
+    const have = held.max - held.min
+    return have > need * shrinkAbove ? target : held
+  }
+  return { min: Math.min(held.min, target.min), max: Math.max(held.max, target.max) }
 }
 
 const reduced = () => {
