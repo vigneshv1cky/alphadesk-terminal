@@ -53,7 +53,10 @@ def test_a_free_key_is_iex_and_asked_once(monkeypatch):
     a = _vendor(paid=False)
     assert a.stock_feed() == "iex" and a.stock_feed() == "iex"
     assert a._clients["stock"].probes == 3                                  # refused on every try, then held
-    assert a.plan() == {"realtime": False, "stocks": "iex", "options": None, "chart_delay_minutes": 15}
+    # "refused" says WHY the key is not on the paid plan (2026-12-07): a
+    # subscription refusal, not a refused key.
+    assert a.plan() == {"realtime": False, "stocks": "iex", "options": None,
+                        "chart_delay_minutes": 15, "refused": "plan"}
     assert a._snapshots(["AAPL"], a.stock_feed())[1] == "iex"
     assert a._clients["stock"].snapshot_feeds == ["iex"]
 
