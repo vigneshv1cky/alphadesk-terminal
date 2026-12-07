@@ -657,7 +657,6 @@ def test_the_night_reads_the_consolidated_print_before_the_overnight_venue(monke
     carries the five NMS exchanges and none of Blue Ocean, whose prints are on
     the overnight feed alone. So the consolidated print wins and the overnight
     venue fills only the symbols it has nothing for."""
-    from alphadesk.config import session_label
     from alphadesk.providers.alpaca import AlpacaPrices
 
     monkeypatch.setattr("alphadesk.providers.alpaca.session_label", lambda *a: "Overnight", raising=False)
@@ -706,3 +705,32 @@ def test_a_free_key_reads_a_window_of_consolidated_trades_and_takes_the_newest(m
     assert got["S"]["p"] == 32.51                     # the newest print in the window
     assert seen["/v2/stocks/trades"].get("feed") == "sip"
     assert seen["/v2/stocks/trades"].get("start")
+
+
+def test_the_exchange_pause_is_named_and_not_called_the_market():
+    """8:00-9:00 PM ET is ATS-only by design after 23/5 began (2026-12-06), so
+    there is no consolidated price in that hour (2026-12-07)."""
+    from datetime import datetime
+
+    from alphadesk.config import ET, overnight_pause
+
+    assert overnight_pause(datetime(2026, 12, 7, 20, 30, tzinfo=ET)) is True    # Monday, the pause
+    assert overnight_pause(datetime(2026, 12, 7, 21, 30, tzinfo=ET)) is False   # exchanges are open
+    assert overnight_pause(datetime(2026, 12, 8, 3, 0, tzinfo=ET)) is False     # deep night
+    assert overnight_pause(datetime(2026, 12, 7, 9, 0, tzinfo=ET)) is False     # the open
+    assert overnight_pause(datetime(2026, 12, 12, 20, 30, tzinfo=ET)) is False  # Saturday
+
+
+def test_a_stated_day_change_is_measured_from_the_regular_close():
+    """The industry's trade date moved to 8pm-8pm on 2026-12-06, so a daily bar
+    now ends with an evening print rather than the 4pm close. A row's stated
+    change must still come from the regular session's own close, never from the
+    tail of a daily bar (2026-12-07)."""
+    from alphadesk.providers.alpaca import apply_overnight_trades
+
+    row = {"symbol": "BNAI", "price": 13.0, "change_pct": 1.0, "regular_close": 12.87,
+           "session": "2026-12-04", "extended": False, "extended_at": None, "overnight": False}
+    trades = {"BNAI": {"p": 13.26, "t": "2026-12-07T08:41:42Z"}}
+    assert apply_overnight_trades([row], trades) == 1
+    assert row["change_pct"] == 3.03                      # 13.26 against 12.87
+    assert row["overnight"] is True and row["extended"] is True
