@@ -161,7 +161,9 @@ def test_a_quiet_symbol_is_asked_of_the_feed_on_its_own(store, monkeypatch):
     class Feed:
         def fetch(self, since, limit=200, until=None, symbols=None):
             asks.append(symbols)
-            return [Article(id="q1", title="t", url="https://x/q1",
+            # A headline that NAMES the company: a per-symbol answer keeps
+            # only those (2026-12-07), and this test is about the ask itself.
+            return [Article(id="q1", title="SVRN to report quarterly results", url="https://x/q1",
                             published_at=datetime.now(timezone.utc).isoformat(), symbols=["SVRN"])]
 
     monkeypatch.setattr(news, "_user_news_provider", lambda *a, **k: Feed())
