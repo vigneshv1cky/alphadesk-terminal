@@ -54,3 +54,26 @@ test("a flat or broken target is taken as it is", () => {
   assert.deepEqual(settleRange({ min: 1, max: 2 }, { min: 5, max: 5 }), { min: 5, max: 5 })
   assert.deepEqual(settleRange({ min: NaN, max: 2 }, { min: 1, max: 3 }), { min: 1, max: 3 })
 })
+
+test("the axis does not move for a tick that stays inside it (2026-12-07)", () => {
+  // The live last bar sits at the fit's edge, so every new extreme used to grow
+  // the range by a sliver and the whole plot bobbed a few pixels twice a second.
+  const held = { min: 660, max: 690 }
+  const span = held.max - held.min
+  // ticks that break the old extreme by less than the slack: the axis holds
+  assert.deepEqual(settleRange(held, { min: 660, max: 690 + span * 0.02 }), held)
+  assert.deepEqual(settleRange(held, { min: 660 - span * 0.02, max: 690 }), held)
+  // a real break grows the axis, keeping the other end where it is
+  assert.deepEqual(settleRange(held, { min: 660, max: 700 }), { min: 660, max: 700 })
+  assert.deepEqual(settleRange(held, { min: 640, max: 690 }), { min: 640, max: 690 })
+})
+
+test("a sequence of small ticks leaves the axis exactly where it started", () => {
+  let held = { min: 100, max: 120 }
+  const start = { ...held }
+  for (let i = 1; i <= 12; i++) {
+    // the live price wandering inside the slack above the old high
+    held = settleRange(held, { min: 100, max: 120 + i * 0.04 })
+  }
+  assert.deepEqual(held, start)
+})
