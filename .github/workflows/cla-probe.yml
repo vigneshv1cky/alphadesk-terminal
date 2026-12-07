@@ -1,0 +1,13 @@
+name: CLA probe
+# A throwaway: does ANY pull_request_target workflow start in this repository?
+# Deleted once the answer is known (2026-12-07).
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "probe ran"
