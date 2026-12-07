@@ -959,3 +959,4 @@ bundle actually contains (the fonts are under the SIL Open Font License). The em
 **Data is not code.** The code licence grants nothing over market data. Each
 vendor's terms govern the data fetched on your key; see
 [docs/data-sources.md](docs/data-sources.md).
+
