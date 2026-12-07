@@ -305,6 +305,18 @@ def session_label(dt: datetime | None = None) -> str:
     return "Overnight"
 
 
+def overnight_pause(dt: datetime | None = None) -> bool:
+    """Whether the EXCHANGES are paused inside the overnight session — the
+    8:00 to 9:00 PM ET hour, where only the ATSs are quoting (2026-12-07).
+
+    Five NMS exchanges joined the night session on 2026-12-06, but the first
+    hour is ATS-only by design, so there is no consolidated price in it at
+    all. A panel that says "overnight" over that hour is telling a reader less
+    than it knows; this is the bit it can add."""
+    when = (dt or now_et()).astimezone(ET)
+    return session_label(when) == "Overnight" and when.hour == 20
+
+
 # ── Symbols ─────────────────────────────────────────────────────────────────
 #
 # The symbol list search draws from is the SEC's own ticker file with each

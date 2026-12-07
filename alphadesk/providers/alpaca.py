@@ -1138,6 +1138,17 @@ class AlpacaPrices:
         200 — what the calendars' volatility and liquidity columns are computed
         from. Keyed by the symbols as given.
 
+        A DAILY BAR IS THE INDUSTRY'S TRADE DATE, WHICH MOVED ON 2026-12-06
+        (2026-12-07): it now spans 8:00 PM to 8:00 PM New York and carries the
+        overnight session inside it — measured on the first 23/5 night, BNAI's
+        day bar held 1,671,566 shares against 1,729,348 for every hourly bar
+        since the Sunday evening, the night included. Series and windows take
+        that day as it comes, because it is what every vendor now means. Do NOT
+        take the tail of one of these bars as "the regular close" or as the
+        baseline of a stated day change: that is the 8 PM print, and the
+        regular session's close comes from the snapshot or an intraday bar
+        ending at 16:00.
+
         SEC's ticker file spells share classes and preferreds with a dash
         (LEN-B, ACP-PA); Alpaca spells classes with a dot (LEN.B) and lists no
         preferreds. One symbol Alpaca calls invalid fails the whole batch
@@ -1216,7 +1227,7 @@ class AlpacaPrices:
         close from consolidated daily bars (15 minutes late on a free key),
         so volume is the whole market's, not one exchange's."""
         self._need_key()
-        from alphadesk.config import ET
+        from alphadesk.config import ET, overnight_pause
         stocks = [s.upper() for s in symbols if not coin_pair(s)]
         coins = [s.upper() for s in symbols if coin_pair(s)]
         out: dict[str, dict] = {}
@@ -1300,7 +1311,9 @@ class AlpacaPrices:
                     "exchange": exch, "exchange_name": exch,
                     "quote_source": (f"Alpaca · last trade {as_of.astimezone(ET).date().isoformat()}, none since"
                                      if as_of else "Alpaca · no trade in 10 days") if stale else
-                                    "Alpaca · overnight venue" if (late and overnight) else
+                                    ("Alpaca · overnight ATS (exchanges paused until 9pm ET)"
+                                     if overnight_pause() else "Alpaca · overnight venue")
+                                    if (late and overnight) else
                                     ("Alpaca · real-time consolidated" if feed == "sip" else "Alpaca · IEX last trade")
                                     if (in_session or late) else "Alpaca · consolidated close",
                     "overnight": bool(late and overnight),
