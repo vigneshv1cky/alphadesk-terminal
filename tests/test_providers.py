@@ -149,6 +149,57 @@ class TestFinnhubNews:
         with _pytest.raises(ProviderError):
             FinnhubNews(api_key="").fetch(__import__("datetime").datetime.now())
 
+    def test_company_news_reads_one_symbol_without_the_firehose(self, monkeypatch):
+        """The symbol ask (2026-12-07): one symbol over a date range, the
+        token still in a header, and a story the feed tagged with another
+        company kept under the symbol asked for."""
+        from datetime import datetime, timezone
+
+        from alphadesk.providers import news as news_mod
+        seen = {}
+
+        def fake_get(url, headers=None, timeout=20.0):
+            seen["url"], seen["headers"] = url, headers or {}
+            return [
+                {"id": 11, "datetime": 4102444800, "headline": "BNAI files",
+                 "related": "BNAI,INSM", "summary": "s", "source": "GlobeNewswire",
+                 "url": "https://x/1", "image": ""},
+                {"id": 12, "datetime": 4102444800, "headline": "Another name",
+                 "related": "CD", "summary": "s", "source": "Zacks",
+                 "url": "https://x/2", "image": ""},
+                {"id": 13, "datetime": 100, "headline": "Ancient", "related": "BNAI",
+                 "summary": "s", "source": "Zacks", "url": "https://x/3", "image": ""},
+            ]
+
+        monkeypatch.setattr(news_mod, "_get_json", fake_get)
+        arts = news_mod.FinnhubNews(api_key="fk").fetch(
+            datetime(2026, 1, 1, tzinfo=timezone.utc), limit=10, symbols=["BNAI"])
+        assert "/company-news?" in seen["url"] and "symbol=BNAI" in seen["url"]
+        assert "category=general" not in seen["url"]
+        assert "token" not in seen["url"]                    # never in the URL
+        assert seen["headers"].get("X-Finnhub-Token") == "fk"
+        assert [a.id for a in arts] == ["finnhub-11", "finnhub-12"]   # stale dropped
+        assert arts[0].symbols[0] == "BNAI"                   # the asked symbol leads
+        assert arts[1].symbols == ["BNAI", "CD"]              # and joins a story that lacks it
+
+
+def test_news_capabilities_are_declared_not_sniffed():
+    """Which feed can be asked for a symbol, page backwards, or read coins
+    (2026-12-07). A signature cannot tell those apart: Finnhub accepts both
+    parameters and can only do the first."""
+    from alphadesk.ingest.news import pages_back, reads_crypto, reads_symbol
+    from alphadesk.providers.news import AlpacaNews, FinnhubNews, PolygonNews
+
+    finnhub = FinnhubNews(api_key="k")
+    assert reads_symbol(finnhub) and not pages_back(finnhub) and not reads_crypto(finnhub)
+
+    alpaca = AlpacaNews(api_key="k", api_secret="s")
+    assert reads_symbol(alpaca) and pages_back(alpaca) and reads_crypto(alpaca)
+
+    # a feed that declares nothing keeps the old signature rule
+    assert not reads_symbol(PolygonNews(api_key="k"))
+    assert not pages_back(PolygonNews(api_key="k"))
+
 
 class TestBenzingaNews:
     def test_fetch_parses_stocks_dates_and_bodies(self, monkeypatch):

@@ -326,6 +326,46 @@ CRYPTO_NEWS_SYMBOLS = ("BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "ADAUS
 CRYPTO_NEWS_LIMIT = 60
 
 
+def reads_symbol(provider) -> bool:
+    """Whether a feed can be asked for ONE symbol's own stories, backwards
+    from a page edge.
+
+    DECLARED, NOT SNIFFED (2026-12-07). A signature says which parameters a
+    feed ACCEPTS; it cannot say what they mean. Finnhub takes `symbols` and
+    `until` and answers a symbol alone over a date range, but its other half
+    is a firehose with no date filter, so it reads one symbol and cannot page
+    backwards — one parameter sniff answered both questions the same way and
+    would have been wrong about one of them. A provider that declares nothing
+    is judged by its signature, exactly as before, so no existing plugin
+    changes behaviour."""
+    declared = getattr(provider, "READS_SYMBOL", None)
+    if declared is not None:
+        return bool(declared)
+    params = inspect.signature(provider.fetch).parameters
+    return "symbols" in params and "until" in params
+
+
+def pages_back(provider) -> bool:
+    """Whether a feed's `until` really walks BACKWARDS (a page of older news,
+    a day of backfill). See reads_symbol. """
+    declared = getattr(provider, "PAGES_BACK", None)
+    if declared is not None:
+        return bool(declared)
+    return "until" in inspect.signature(provider.fetch).parameters
+
+
+def reads_crypto(provider) -> bool:
+    """Whether a feed can be asked by symbol for COINS as well as stocks.
+
+    Alpaca's news endpoint answers coin pairs; Finnhub's company endpoint is
+    an equity lookup and would answer nothing for BTC-USD while spending a
+    request per coin on every poll."""
+    declared = getattr(provider, "READS_CRYPTO", None)
+    if declared is not None:
+        return bool(declared)
+    return "symbols" in inspect.signature(provider.fetch).parameters
+
+
 class _BySymbols:
     """A news provider asked for a fixed set of symbols, so the ordinary
     fetch path (dedupe, shaping) can be reused for them."""
@@ -341,9 +381,8 @@ class _BySymbols:
 def crypto_batch(provider, since: datetime, owner: str) -> list[dict]:
     """The feed's stories tagged with the main coins, or none when the feed
     cannot be asked by symbol or the request fails. Never raises."""
-    import inspect
     try:
-        if "symbols" not in inspect.signature(provider.fetch).parameters:
+        if not reads_crypto(provider):
             return []
         return fetch_articles(since, limit=CRYPTO_NEWS_LIMIT, provider=_BySymbols(provider, CRYPTO_NEWS_SYMBOLS),
                               owner=f"{owner}:crypto")
@@ -515,7 +554,7 @@ def older_articles(user_id: str, before: str, limit: int = 100, query: str = "")
             provider = _user_news_provider(user_id, row["created_at"], row["provider"], row["config"])
         except Exception:
             continue
-        if "until" not in inspect.signature(provider.fetch).parameters:
+        if not pages_back(provider):
             continue                                   # this feed cannot page backwards
         try:
             got = provider.fetch(since, limit=limit, until=until)
@@ -570,8 +609,7 @@ def symbol_articles(user_id: str, symbol: str, before: str | None, limit: int) -
             provider = _user_news_provider(user_id, row["created_at"], row["provider"], row["config"])
         except Exception:
             continue
-        params = inspect.signature(provider.fetch).parameters
-        if "symbols" not in params or "until" not in params:
+        if not reads_symbol(provider):
             continue                                   # this feed cannot read one symbol
         try:
             got = provider.fetch(since, limit=limit, until=until, symbols=[symbol])
@@ -654,7 +692,7 @@ def backfill_user(user_id: str, provider_name: str, days: float | None = None) -
     except Exception as exc:
         log.info("backfill %s for %s: %s", provider_name, user_id[:8], exc)
         return 0
-    if "until" not in inspect.signature(provider.fetch).parameters:
+    if not pages_back(provider):
         return 0
     now = datetime.now(timezone.utc)
     stored = 0
