@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Lock, LockOpen, Trash2 } from "lucide-react"
+import { ChevronDown, Lock, LockOpen, Trash2 } from "lucide-react"
 import type { Projection } from "@/components/chart/ChartCanvas"
 import type { ChartBar } from "@/lib/api"
 import { measureLines } from "@/lib/measure"
@@ -956,10 +956,8 @@ function DrawingProps({ d, box, plotW, plotH, onPatch, onRemove, onEditText }: {
   const color = st.color ?? DEFAULT_COLOR
   const setStyle = (p: Partial<Style>) => onPatch({ style: { ...st, ...p } })
   const fillable = ["rect", "ellipse", "channel", "fib"].includes(d.kind)
-  // The chart toolbar's softer button: 5px corners, medium weight, no
-  // letter-spacing (2026-11-23).
-  const icon = (active: boolean) => btnCls({ variant: "ghost", icon: true, active }, "rounded-sm")
-  const word = (active: boolean) => btnCls({ variant: "ghost", active }, "rounded-sm font-medium tracking-normal")
+  const icon = (active: boolean) => btnCls({ variant: "ghost", icon: true, active })
+  const word = (active: boolean) => btnCls({ variant: "ghost", active })
 
   // The strip's own size, measured once it is on screen, so the placement
   // can centre it and keep it inside the plot.
@@ -1158,12 +1156,12 @@ export function DrawingToolbar({
 
   return (
     <div ref={box} data-drawing-ui
-      className="relative flex w-[34px] shrink-0 flex-col items-center gap-px border-r border-row-rule bg-panel py-1">
+      className="relative flex w-[34px] shrink-0 flex-col items-center gap-0.5 border-r border-row-rule bg-panel py-1">
       <button type="button" aria-label="Crosshair" aria-pressed={tool === "none"}
         onClick={() => onTool("none")} className={cell(tool === "none")}>
         <Glyph kind="cursor" /><Tip label="Crosshair" keys="Esc" />
       </button>
-      <span className="my-1 h-px w-5 bg-border" />
+      <span className="my-1.5 h-px w-6 bg-border" />
       {TOOL_GROUPS.map(g => {
         const current = last[g.id] ?? g.tools[0].id
         const on = g.tools.some(t => t.id === tool)
@@ -1178,9 +1176,16 @@ export function DrawingToolbar({
                   keys={g.tools.find(t => t.id === current)?.key} />
               )}
               {g.tools.length > 1 && (
+                // A CHEVRON, NOT A CORNER TRIANGLE (2026-12-07, the owner: "a
+                // bit modern"). The 7px "◢" was a text glyph doing a control's
+                // job: it sat off the optical centre and said nothing about
+                // direction. Eight pixels of the app's own icon set, in the
+                // corner where the eye already goes, at 60% until hover.
                 <span role="button" aria-label={`More ${g.label.toLowerCase()} tools`}
                   onClick={e => { e.stopPropagation(); setOpen(o => (o === g.id ? null : g.id)) }}
-                  className="absolute bottom-0 right-0 h-[9px] w-[9px] text-[7px] leading-[9px] text-muted-foreground hover:text-foreground">◢</span>
+                  className="absolute bottom-[1px] right-[1px] flex h-[9px] w-[9px] items-center justify-center rounded-[2px] text-muted-foreground/60 group-hover:text-foreground">
+                  <ChevronDown size={8} strokeWidth={2.5} />
+                </span>
               )}
             </button>
             {open === g.id && (
@@ -1201,7 +1206,7 @@ export function DrawingToolbar({
           </div>
         )
       })}
-      <span className="my-1 h-px w-5 bg-border" />
+      <span className="my-1.5 h-px w-6 bg-border" />
       <button type="button" aria-label="Magnet"
         aria-pressed={magnet} onClick={() => onMagnet(!magnet)} className={cell(magnet)}>
         <Glyph kind="magnet" /><Tip label={magnet ? "Magnet on — snaps to open, high, low, close" : "Magnet — snap to open, high, low, close"} />
