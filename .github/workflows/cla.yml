@@ -4,12 +4,19 @@ name: CLA
 # Records a signature when someone comments the signing sentence, and marks
 # each pull request with a "CLA" status.
 #
-# SECURITY: pull_request_target runs with a write token even on pull requests
-# from forks. That is safe here ONLY because nothing from the pull request is
-# checked out or run: the check is read from the base branch and talks to the
-# API. Do not add a step that checks out or builds the pull request's code.
+# SECURITY: nothing from the pull request is checked out or run — the check is
+# read from the base branch and talks to the API. Do not add a step that checks
+# out or builds the pull request's code.
+#
+# WHY pull_request AND NOT pull_request_target (2026-12-07): pull_request_target
+# is REFUSED AT STARTUP for this repository — every run since 2026-12-07 died in
+# zero seconds, "likely failed because of a workflow file issue", and a minimal
+# probe workflow with that trigger and one echo step failed identically, so the
+# fault is the trigger and not this file. pull_request runs with a read-only
+# token on a fork's pull request, which is the safe direction: the check cannot
+# write there and reports a failure instead of a false pass.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
   issue_comment:
     types: [created]
