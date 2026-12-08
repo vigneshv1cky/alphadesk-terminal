@@ -1307,7 +1307,7 @@ def _scraped_read(method: str, surface: str, field: str, **kwargs) -> dict:
     answers with an empty list and the reason beside it, which the panel
     prints instead of a key prompt."""
     from alphadesk.providers import get_prices
-    from alphadesk.providers.base import NeedsKey, ProviderError
+    from alphadesk.providers.base import NeedsKey
     try:
         return {field: get_prices().ask(method, surface=surface, **kwargs) or []}
     except NeedsKey as exc:
@@ -1630,7 +1630,6 @@ def _clean_symbol(raw: str) -> str:
 @app.get("/api/options/{symbol}")
 def api_option_expirations(symbol: str):
     """Upcoming expiries for one underlying."""
-    from alphadesk.providers import get_prices
     sym = _clean_symbol(symbol)
     if not sym:
         raise HTTPException(400, "bad symbol")
@@ -1667,7 +1666,6 @@ def api_option_chain(symbol: str, expiry: str = ""):
     """One expiry's chain. `expiry` is required — a chain without one is every
     strike of every expiry at once, which is thousands of rows and answers no
     question anyone asked."""
-    from alphadesk.providers import get_prices
     sym = _clean_symbol(symbol)
     exp = "".join(c for c in expiry if c.isdigit() or c == "-")[:10]
     if not sym:
