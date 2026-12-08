@@ -195,6 +195,28 @@ def _allowed_hosts() -> set[str]:
 
 
 @app.middleware("http")
+async def _answer_head(request: Request, call_next):
+    """HEAD ANSWERS LIKE GET, WITHOUT THE BODY (2026-12-08).
+
+    Every route here is declared GET, and Starlette does not add HEAD to a GET
+    route, so a health check that used HEAD got **405** on every path —
+    `/healthz`, `/api/*` and the app root alike — while the same URL answered
+    200 to a plain GET. Uptime checks and load balancer probes use HEAD often
+    enough that a monitoring system would have reported the whole service as
+    broken while it was serving normally.
+
+    The method is rewritten for the route and the body is dropped afterwards.
+    Headers are kept, including the length a GET would have sent."""
+    if request.method != "HEAD":
+        return await call_next(request)
+    request.scope["method"] = "GET"
+    response = await call_next(request)
+    return Response(status_code=response.status_code,
+                    headers={k: v for k, v in response.headers.items()
+                             if k.lower() not in ("content-encoding",)})
+
+
+@app.middleware("http")
 async def _browser_guards(request: Request, call_next):
     from alphadesk.app import auth
     path = request.url.path
