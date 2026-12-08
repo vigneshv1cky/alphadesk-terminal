@@ -15,6 +15,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+from typing import Any
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
@@ -24,7 +25,7 @@ from pydantic import BaseModel
 
 from alphadesk.app.auth import router as auth_router
 from alphadesk.ledger import store
-from alphadesk.providers.base import NeedsKey
+from alphadesk.providers.base import NeedsKey, ProviderError
 
 log = logging.getLogger("alphadesk.dashboard")
 
@@ -942,6 +943,14 @@ def _chart_or_fallback(provider, sym, days, range, interval, page, reader, wante
                 break
         if not series:
             raise HTTPException(402, f"Your {provider.name} plan does not include {label(wanted)} bars: {first}")
+    except ProviderError as exc:
+        # A REFUSED KEY ON A CHART (2026-12-07): the vendor is pinned here and
+        # called directly, so its refusal escaped as a 500. It is a prompt —
+        # the key is named and what the vendor said travels with it. THIS
+        # CLAUSE MUST COME AFTER EntitlementError, which IS a ProviderError:
+        # before it, every plan wall would be reported as a dead key.
+        raise NeedsKey("chart", [], signed_in=True,
+                       failed={provider.name: str(exc)}) from exc
     if not series:
         if page.get("before") is not None:
             # A page with nothing before it: the end of the feed's history
@@ -1298,7 +1307,7 @@ def _scraped_read(method: str, surface: str, field: str, **kwargs) -> dict:
     answers with an empty list and the reason beside it, which the panel
     prints instead of a key prompt."""
     from alphadesk.providers import get_prices
-    from alphadesk.providers.base import NeedsKey
+    from alphadesk.providers.base import NeedsKey, ProviderError
     try:
         return {field: get_prices().ask(method, surface=surface, **kwargs) or []}
     except NeedsKey as exc:
@@ -1625,8 +1634,32 @@ def api_option_expirations(symbol: str):
     sym = _clean_symbol(symbol)
     if not sym:
         raise HTTPException(400, "bad symbol")
-    vendor = get_prices().vendor_for("options", "option_expirations")
-    return {"symbol": sym, "expirations": vendor.option_expirations(sym) or [], "vendor": vendor.name}
+    return {"symbol": sym, "expirations": _one_vendor("options", "option_expirations", sym) or []}
+
+
+def _one_vendor(surface: str, method: str, *args: Any, **kwargs: Any) -> Any:
+    """ONE PINNED VENDOR'S ANSWER, WITH ITS REFUSAL TURNED INTO A PROMPT
+    (2026-12-07). `vendor_for` names a vendor and the caller invokes it
+    directly, bypassing the router's own error handling — so a refused key
+    escaped as an unhandled ProviderError and the route answered 500. A panel
+    that cannot be filled must say WHY, and a key the vendor will not accept is
+    exactly the case NeedsKey carries (`failed`)."""
+    from alphadesk.providers import get_prices
+    from alphadesk.providers.base import EntitlementError
+    from alphadesk.identity import request_user
+
+    router = get_prices()
+    # vendor_for hands back the VENDOR, not its name: the name is what the
+    # prompt needs, and identity is the only way back to it from here.
+    vendor = router.vendor_for(surface, method)
+    name = next((k for k, v in router.vendors.items() if v is vendor), surface)
+    try:
+        return getattr(vendor, method)(*args, **kwargs)
+    except (NeedsKey, EntitlementError):
+        raise
+    except ProviderError as exc:
+        raise NeedsKey(surface, [], signed_in=request_user() is not None,
+                       connected=list(router.vendors), failed={name: str(exc)}) from exc
 
 
 @app.get("/api/options/{symbol}/chain")
@@ -1642,7 +1675,7 @@ def api_option_chain(symbol: str, expiry: str = ""):
     if len(exp) != 10:
         raise HTTPException(400, "expiry must be YYYY-MM-DD")
     # The chain comes from the same vendor the expiries did.
-    return get_prices().vendor_for("options", "option_chain").option_chain(sym, exp) or {"symbol": sym, "expiry": exp, "calls": [], "puts": []}
+    return _one_vendor("options", "option_chain", sym, exp) or {"symbol": sym, "expiry": exp, "calls": [], "puts": []}
 
 
 @app.get("/api/options-flow")
