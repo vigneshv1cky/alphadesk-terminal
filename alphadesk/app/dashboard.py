@@ -626,21 +626,40 @@ def api_news_terms(q: str = ""):
     return expand(q[:80])
 
 
+def _story_for(article_id: str):
+    from alphadesk.identity import request_user
+    from alphadesk.ingest.news import full_story
+    uid = request_user()
+    if not uid:
+        raise NeedsKey("news", [], signed_in=False)
+    story = full_story(uid, article_id[:400])
+    if story is None:
+        raise HTTPException(404, "no such story")
+    return story
+
+
+@app.get("/api/news/story")
+def api_news_story_by_query(id: str = ""):
+    """THE ID AS A QUERY PARAMETER, because some ids CONTAIN A URL (2026-12-08).
+
+    An FMP story is keyed `fmp-https://…`, and a path parameter cannot carry a
+    slash: the router decodes the path before matching, so the request fails to
+    match this route and falls through to the SPA's catch-all, which answers
+    **200 with the app's own HTML**. A reader clicking such a story saw "the
+    text did not load" and no reason. The path form stays for ids that have no
+    slash; a client asks this one when it has any doubt."""
+    if not id.strip():
+        raise HTTPException(422, "id is required")
+    return _story_for(id.strip())
+
+
 @app.get("/api/news/{article_id}/story")
 def api_news_story(article_id: str):
     """One of the reader's stories with its full text where their feed
     delivers it — fetched once from the feed for a story stored before the
     text was asked for (ingest/news.py full_story). 404 for a story that is
     not theirs."""
-    from alphadesk.identity import request_user
-    from alphadesk.ingest.news import full_story
-    uid = request_user()
-    if not uid:
-        raise NeedsKey("news", [], signed_in=False)
-    story = full_story(uid, article_id[:120])
-    if story is None:
-        raise HTTPException(404, "no such story")
-    return story
+    return _story_for(article_id)
 
 
 def _clean_screen(raw: dict | None) -> dict | None:
