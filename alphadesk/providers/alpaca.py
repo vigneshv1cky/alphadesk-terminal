@@ -632,6 +632,17 @@ class AlpacaPrices:
 
     def _wrap(self, what: str, exc: Exception) -> ProviderError:
         if _is_plan_refusal(exc):
+            # A REFUSED KEY IS NOT A CHEAP PLAN (2026-12-07, the same fault
+            # the plan probe had): nginx answers a dead key with 401
+            # "Authorization Required", and calling that an entitlement told
+            # the reader his plan does not include the bars — advice to buy
+            # something he may already own. Only the plan refusal is an
+            # EntitlementError; a credential is a ProviderError, which the
+            # router carries as "asked and failed" on the key prompt.
+            if refusal_kind(exc) == "auth":
+                return ProviderError(
+                    f"alpaca refused the key on {what}: the credentials were rejected "
+                    f"(a revoked, wrong-account or paper-trading key)")
             return EntitlementError(f"alpaca plan does not include {what}: {exc}")
         return ProviderError(f"alpaca {what} failed: {exc}")
 
