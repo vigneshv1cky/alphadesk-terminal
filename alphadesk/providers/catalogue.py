@@ -49,6 +49,10 @@ VENDORS: dict[str, Vendor] = {
         Vendor("fmp", "Financial Modeling Prep", "https://site.financialmodelingprep.com/register",
                note="Paid plans: analyst targets and rating changes, estimates, fund holdings, institutional ownership, "
                     "earnings and economic calendars."),
+        Vendor("eodhd", "EODHD", "https://eodhd.com/register",
+               note="End-of-day and intraday bars, real-time quotes, the dividend and split record, and "
+                    "per-symbol news. Its news answers one ticker at a time, so it fills a symbol's panel "
+                    "and not the whole news window."),
         # SCRAPED, and listed on no surface above, so the router reaches it
         # only after every keyed vendor the reader connected (2026-09-22).
         Vendor("nasdaq", "Nasdaq calendars", "", official=False,
@@ -99,8 +103,8 @@ class Surface:
 
 SURFACES: dict[str, Surface] = {
     s.id: s for s in (
-        Surface("chart", "Price chart", (("alpaca", FREE), ("polygon", FREE), ("alphavantage", FREE), ("finnhub", PAID))),
-        Surface("quote", "Quote", (("alpaca", FREE), ("finnhub", FREE), ("polygon", PAID), ("alphavantage", FREE))),
+        Surface("chart", "Price chart", (("alpaca", FREE), ("polygon", FREE), ("alphavantage", FREE), ("finnhub", PAID), ("eodhd", PAID))),
+        Surface("quote", "Quote", (("alpaca", FREE), ("finnhub", FREE), ("polygon", PAID), ("alphavantage", FREE), ("eodhd", PAID))),
         Surface("stream", "Live prices", (("alpaca", FREE),)),
         Surface("stock_movers", "Stock movers", (("alpaca", FREE), ("polygon", PAID))),
         # A PAST SESSION'S MOVERS need the whole market for one day, which the
@@ -148,7 +152,7 @@ SURFACES: dict[str, Surface] = {
         Surface("fund_holdings", "Fund holdings", (("fmp", PAID), ("finnhub", PAID), ("alphavantage", FREE))),
         Surface("institutional", "Institutional ownership", (("finnhub", PAID),)),
         # FMP: 92 Apple dividends with declaration, record and payment dates; Polygon free: 57.
-        Surface("corporate_actions", "Dividends and splits", (("fmp", PAID), ("polygon", FREE), ("alphavantage", FREE), ("finnhub", PAID))),
+        Surface("corporate_actions", "Dividends and splits", (("fmp", PAID), ("polygon", FREE), ("alphavantage", FREE), ("finnhub", PAID), ("eodhd", PAID))),
         # FMP: 165 Apple reports with revenue; Finnhub free: the last 4.
         Surface("earnings_history", "Earnings history", (("fmp", PAID), ("alphavantage", FREE), ("finnhub", FREE))),
         Surface("earnings_estimates", "Earnings estimates", (("alphavantage", FREE), ("fmp", PAID), ("finnhub", PAID))),
@@ -175,7 +179,7 @@ SURFACES: dict[str, Surface] = {
         # option markets (OPRA on a paid plan, the indicative feed otherwise).
         Surface("option_movers", "Option movers", (("alpaca", FREE), ("polygon", PAID))),
         Surface("news", "News", (("news:alpaca", FREE), ("news:polygon", FREE), ("news:fmp", PAID), ("news:marketaux", FREE),
-                                  ("news:finnhub", FREE))),
+                                  ("news:finnhub", FREE), ("eodhd", PAID))),
     )
 }
 
