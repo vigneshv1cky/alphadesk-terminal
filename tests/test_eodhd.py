@@ -55,18 +55,13 @@ def test_a_suffix_is_stripped_back_to_the_bare_ticker():
     assert eodhd_mod.bare_symbol(" AAPL ") == "AAPL"
 
 
-def test_the_quote_is_asked_by_suffixed_symbol_and_answered_bare(monkeypatch):
-    calls = _stub(monkeypatch, {"/real-time/AAPL.US": {
-        "code": "AAPL.US", "timestamp": 1796740800, "gmtoffset": -18000,
-        "open": 275.1, "high": 277.4, "low": 274.2, "close": 276.8,
-        "previousClose": 274.9, "change": 1.9, "change_p": 0.69,
-    }})
-    q = _provider().quote("aapl")
-    assert q["symbol"] == "AAPL"
-    assert q["price"] == 276.8 and q["change_pct"] == 0.69
-    assert q["previous_close"] == 274.9 and q["source"] == "EODHD"
-    assert "/real-time/AAPL.US" in calls[0]
-    assert _query(calls[0])["api_token"] == ["demo"]
+def test_it_carries_no_quote_so_a_delayed_price_is_never_drawn_as_the_current_one():
+    """Measured on a paid key 2026-12-10: the REST "real-time" price was
+    stamped 17:40 while the live print at 17:55 was different. This vendor is
+    history, and the router hands quotes to whoever is actually live."""
+    provider = _provider()
+    assert not hasattr(provider, "quote")
+    assert not hasattr(provider, "context")
 
 
 # ── bars ───────────────────────────────────────────────────────────────────
@@ -168,9 +163,22 @@ def test_a_partial_last_bar_with_null_volume_is_not_a_bar(monkeypatch):
     assert out["bars"][-1]["c"] == 275.5
 
 
-def test_a_zero_close_is_not_a_quote(monkeypatch):
-    _stub(monkeypatch, {"/real-time/ZERO.US": {"code": "ZERO.US", "close": 0}})
-    assert _provider().quote("ZERO") is None
+def test_an_intraday_series_is_whole_sessions_and_stops_at_the_newest_one(monkeypatch):
+    """EODHD's REST intraday ends at the previous completed session, so a 1D
+    window must not draw three hours of yesterday evening as today."""
+    from datetime import datetime, timezone
+    def row(day, hour, close):
+        ts = int(datetime(2026, 12, day, hour, tzinfo=timezone.utc).timestamp())
+        return {"timestamp": ts, "open": close, "high": close, "low": close,
+                "close": close, "volume": 100}
+    _stub(monkeypatch, {"/intraday/AAPL.US": [
+        row(8, 18, 1.0), row(9, 18, 2.0), row(9, 21, 3.0),
+        row(10, 14, 4.0), row(10, 15, 5.0),
+    ]})
+    one = _provider().chart_series("AAPL", range_key="1D")
+    assert [b["c"] for b in one["bars"]] == [4.0, 5.0]
+    five = _provider().chart_series("AAPL", range_key="5D")
+    assert len(five["bars"]) == 5
 
 
 # ── dividends and splits ───────────────────────────────────────────────────
@@ -298,7 +306,7 @@ def test_a_401_is_a_refused_key(monkeypatch):
 def test_a_missing_key_never_asks_the_vendor(monkeypatch):
     calls = _stub(monkeypatch, {})
     with pytest.raises(ProviderError):
-        eodhd_mod.EODHD(api_key="").quote("AAPL")
+        eodhd_mod.EODHD(api_key="").chart_series("AAPL", range_key="1D")
     assert calls == []
 
 

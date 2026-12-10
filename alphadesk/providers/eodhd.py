@@ -1,8 +1,8 @@
 """EODHD (EOD Historical Data) — a PARTIAL adapter, registered on both the
-prices and the news seam.
+prices and the news seam. IT IS A HISTORY SOURCE, DELIBERATELY.
 
-WHAT IT ANSWERS: end-of-day and intraday bars, a real-time quote, the
-dividend and split record, and one symbol's news. Nothing else is written
+WHAT IT ANSWERS: end-of-day and intraday bars, the dividend and split record,
+and one symbol's news. Nothing else is written
 here, and nothing returns None as a placeholder: the data router offers a
 vendor only for a method it actually has (`callable(getattr(..., method,
 None))`), so an absent method means "not carried" and the surface falls
@@ -17,6 +17,16 @@ empty list rather than inventing a window, and `news_for_symbol` answers the
 ask a symbol's panel makes. `READS_SYMBOL = True` and `PAGES_BACK = False`
 tell ingest/news.py the same thing without it having to sniff a signature —
 the same declarations Finnhub added in 2026-12-07.
+
+NO QUOTE, AND THAT IS THE MEASUREMENT RATHER THAN AN OMISSION (2026-12-10,
+on a paid Active-trader key): the REST "real-time" endpoint answered a price
+stamped 17:40 while the market's own live print at 17:55 was different — a
+fifteen-minute-delayed snapshot. A delayed price drawn as the current one is
+a lie the reader cannot see, so this vendor carries no quote and the router
+hands quotes to whoever really is live. Its intraday series has the same
+shape at the other end: REST bars stop at the previous completed session, so
+a one-day chart is the newest FINISHED session rather than an hour of
+yesterday evening dressed as today.
 
 SYMBOLS: the app is bare-ticker and EODHD wants a market suffix. Anything
 leaving here gains `.US`; anything coming back is stripped to the bare
@@ -354,6 +364,24 @@ class EODHD:
         bars.sort(key=lambda b: b["ts"])
         return bars
 
+    def _trim_to_sessions(self, bars: list[dict], sessions: int) -> list[dict]:
+        """Keep the bars of the newest `sessions` New York days that the feed
+        actually holds. EODHD's intraday REST series ends at the previous
+        completed session, so a one-day window would otherwise return the last
+        three hours of yesterday evening and draw them as "1D". A session is a
+        New York fact: the stamps are UTC and the exchange is not."""
+        from alphadesk.config import ET
+        seen: list = []
+        keep = set()
+        for b in reversed(bars):
+            day = b["ts"].astimezone(ET).date()
+            if day not in seen:
+                if len(seen) >= sessions:
+                    break
+                seen.append(day)
+            keep.add(day)
+        return [b for b in bars if b["ts"].astimezone(ET).date() in keep]
+
     def _intraday_bars(self, sym: str, interval: str, start: datetime,
                        end: datetime | None) -> list[dict]:
         frm = _epoch(start)
@@ -435,6 +463,9 @@ class EODHD:
         # cursor, which are the ones that join what the chart already holds.
         if before is not None:
             bars = ip.page_trim(bars, need)
+        elif intraday:
+            # Only whole sessions: see _trim_to_sessions.
+            bars = self._trim_to_sessions(bars, ip.RANGE_DAYS.get(rk, 1))
         # Minute bars answer to the minute-density gate; everything coarser is
         # complete by construction — the split every vendor here makes. A
         # daily series sent through the minute gate reads as 0.1% coverage and
@@ -442,52 +473,6 @@ class EODHD:
         stats = None if used in ("1m", "2m") else ip._daily_coverage(bars)
         return ip.build_series_payload(sym, bars, used, range_key=rk,
                                        interval=interval, stats=stats, table=table)
-
-    # ── quote ──────────────────────────────────────────────────────────────
-
-    def _realtime(self, symbol: str) -> dict | None:
-        sym = bare_symbol(symbol)
-        data = self._api(f"/real-time/{eodhd_symbol(sym)}")
-        price = _num(data.get("close")) if isinstance(data, dict) else None
-        # A zero is not a quote: the endpoint answers one for a listing it
-        # cannot price, and a 0.00 row reads as a crashed stock.
-        if price is None or price <= 0:
-            return None
-        return data
-
-    def context(self, symbol: str) -> dict | None:
-        self._need_key()
-        data = self._realtime(symbol)
-        if not data:
-            return None
-        return {
-            "symbol": bare_symbol(symbol),
-            "price": _num(data.get("close")),
-            "change_pct": _num(data.get("change_p")),
-            "prev_close": _num(data.get("previousClose")),
-            "day_low": _num(data.get("low")), "day_high": _num(data.get("high")),
-        }
-
-    def quote(self, symbol: str) -> dict | None:
-        """The equity-overview readout, as far as this endpoint goes: last
-        price, the day's range and the previous close. EODHD's real-time
-        answer carries no volume, no 52-week range and no valuation multiple,
-        so those rows are absent rather than filled with a zero — the
-        overview renders the rows it has."""
-        self._need_key()
-        data = self._realtime(symbol)
-        if not data:
-            return None
-        return {
-            "symbol": bare_symbol(symbol),
-            "price": _num(data.get("close")),
-            "change_pct": _num(data.get("change_p")),
-            "previous_close": _num(data.get("previousClose")),
-            "open": _num(data.get("open")),
-            "day_low": _num(data.get("low")), "day_high": _num(data.get("high")),
-            "currency": "USD",
-            "source": "EODHD",
-        }
 
     # ── dividends and splits ───────────────────────────────────────────────
 

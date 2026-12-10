@@ -104,7 +104,7 @@ class Surface:
 SURFACES: dict[str, Surface] = {
     s.id: s for s in (
         Surface("chart", "Price chart", (("alpaca", FREE), ("polygon", FREE), ("alphavantage", FREE), ("finnhub", PAID), ("eodhd", PAID))),
-        Surface("quote", "Quote", (("alpaca", FREE), ("finnhub", FREE), ("polygon", PAID), ("alphavantage", FREE), ("eodhd", PAID))),
+        Surface("quote", "Quote", (("alpaca", FREE), ("finnhub", FREE), ("polygon", PAID), ("alphavantage", FREE))),
         Surface("stream", "Live prices", (("alpaca", FREE),)),
         Surface("stock_movers", "Stock movers", (("alpaca", FREE), ("polygon", PAID))),
         # A PAST SESSION'S MOVERS need the whole market for one day, which the
