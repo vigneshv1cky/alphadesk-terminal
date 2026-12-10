@@ -315,8 +315,14 @@ class YahooPrices:
     # ── the endpoint ───────────────────────────────────────────────────────
 
     def _chart(self, symbol: str, rng: str, interval: str) -> dict | None:
+        # REGULAR HOURS ONLY (2026-12-08). With pre- and post-market bars in an
+        # intraday series, most of a 3-month chart sits outside 09:30-16:00 and
+        # the session hatching covers the whole plot as texture rather than
+        # marking two bands at the edges. The page asks for a session; the
+        # extended tape is a second request nobody is waiting for.
+        pre = "false" if rng in ("1d", "5d") else "true"
         url = (f"{self._BASE}/{symbol}?range={rng}&interval={interval}"
-               f"&includePrePost=true&events=div%2Csplit")
+               f"&includePrePost={pre}&events=div%2Csplit")
         try:
             body = _get_json(url)
         except ProviderError as exc:
