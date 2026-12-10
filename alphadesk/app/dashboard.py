@@ -2918,6 +2918,35 @@ def api_transcript(symbol: str, id: str):
     return {**doc, "guidance": guidance.verified(quotes, doc.get("text") or "")}
 
 
+@app.get("/api/statements/{symbol}")
+def api_statements(symbol: str, period: str = "quarterly"):
+    """THE COMPANY'S OWN STATEMENTS, AS A SERIES (2026-12-08).
+
+    SEC XBRL is public government data, so this needs no vendor key: revenue,
+    gross profit, operating income, net income, diluted EPS, operating cash flow
+    and capital expenditure, by quarter or by year, from the company's own
+    filings. It is the same record the MCP tool hands an agent — the page door
+    had no route to it, which is why the Analysis page could show a filed
+    period but never a series.
+
+    `metrics` names each series and the statement it belongs to; `series` is the
+    points; `taxonomy` and `currency` travel with them, because a foreign filer
+    reports in its own currency and a figure behind the wrong symbol is off by
+    a factor, not by a rounding."""
+    from alphadesk.ingest.edgar_financials import fundamentals_series
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    p = (period or "quarterly").strip().lower()
+    if p not in ("quarterly", "annual"):
+        raise HTTPException(400, "period must be quarterly or annual")
+    from alphadesk.providers.base import ProviderError
+    try:
+        return fundamentals_series(sym, p)
+    except ProviderError as exc:
+        raise HTTPException(503, f"the SEC record could not be read: {exc}") from exc
+
+
 @app.get("/api/earnings/history/{symbol}")
 def api_earnings_history(symbol: str):
     """Every report on record for one symbol — estimate, actual, surprise,
