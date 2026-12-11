@@ -5,7 +5,7 @@ import { indicatorPane, volumePane, type Pane } from "@/components/chart/panes"
 import { useDrawingHistory, type Drawing, type Tool } from "@/components/ChartDrawings"
 import { loadChartPrefs, normalizeChartPrefs, saveChartPrefs, serverPrefsKey, type ChartPrefs } from "@/lib/chartPrefs"
 import {
-  buildOverlays, indicatorDef, newIndicator, type Indicator, type IndicatorDef, type IndicatorType,
+  buildOverlays, indicatorDef, type Indicator, type IndicatorDef, type IndicatorType,
 } from "@/lib/indicators"
 import { useQueryClient } from "@tanstack/react-query"
 import { ApiError, api } from "@/lib/api"
@@ -16,6 +16,8 @@ import { useLiveTrade } from "@/lib/live"
 import { foldLiveTrade, provisionalPoints, tradeIsPastLastBar, type FormingBar } from "@/lib/provisional"
 import { useNarrowViewport } from "@/lib/viewport"
 import { useChartTheme } from "@/lib/theme"
+import { PANE_FOLDED, sharePanes } from "@/lib/paneShare"
+import { startIndicator } from "@/lib/indicatorDefaults"
 
 /** One empty list, so a symbol with no drawings keeps a stable identity. */
 const NO_DRAWINGS: Drawing[] = []
@@ -59,7 +61,12 @@ export const BOUNDED_PANE_H = 170
  * to know what the price pane gets. A reader's own drag overrides it. */
 export const paneHeightFor = (def: IndicatorDef) => (def.bounded ? BOUNDED_PANE_H : FITTED_PANE_H)
 
-export type ChartSize = { priceHeight: number } | { totalHeight: number }
+/** A surface says how tall the WHOLE canvas may be, and the engine shares it
+ * between the price and the panes (lib/paneShare). `priceFloor` is the least
+ * the price area may be: 160 unless the surface asks for more, as the board's
+ * tile does. `priceHeight` is the older form, where the canvas grows by every
+ * pane added: the board's tile on a phone still asks for it. */
+export type ChartSize = { priceHeight: number } | { totalHeight: number; priceFloor?: number }
 
 export type ReplayState = {
   active: boolean
@@ -136,7 +143,8 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
    * surface so the pane's gear (drawn by the canvas) and the overlay legend's
    * gear open the same dialog. */
   const [settingsId, setSettingsId] = useState<string | null>(null)
-  const addIndicator = (type: IndicatorType) => setIndicators(l => [...l, newIndicator(type)])
+  // From the reader's own default for the type, where one is set (lib/indicatorDefaults).
+  const addIndicator = (type: IndicatorType) => setIndicators(l => [...l, startIndicator(type)])
   const updateIndicator = (id: string, patch: Partial<Indicator>) =>
     setIndicators(l => l.map(i => (i.id === id ? { ...i, ...patch } : i)))
   const removeIndicator = (id: string) => {
@@ -534,11 +542,6 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
         })
       : [],
     [data?.indicators_reliable, indicators, calcBars.length])
-  const heightOf = (i: Indicator) => paneHeights[i.id] ?? paneHeightFor(indicatorDef(i.type))
-  const budgeted = drawable.reduce((n, i) => n + heightOf(i), 0)
-  const priceHeight = "priceHeight" in size
-    ? size.priceHeight
-    : Math.max(160, size.totalHeight - budgeted)
 
   /** What the range strip does with a click. Picking a DIFFERENT range
    * changes it; picking the one already showing puts the view back where
@@ -561,8 +564,31 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
     return out.filter(Boolean) as Pane[]
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, calcBars, drawable, theme])
+
+  /** HOW THE CANVAS IS SHARED (2026-12-11, lib/paneShare — the reasoning is
+   * there). The price keeps at least half; the panes that were actually
+   * built share the rest in proportion to the box each would have taken; a
+   * dragged pane keeps its height and a folded one is its legend line. Asked
+   * of the panes that EXIST, not of the indicators switched on: one that
+   * produced nothing to draw must not hold a box open under the price. */
+  const oscillators = paneSeries.filter(p => p.id !== "volume")
+  const share = (() => {
+    const wants = oscillators.map(p => {
+      const ind = drawable.find(i => i.id === p.id)
+      return {
+        want: ind ? paneHeightFor(indicatorDef(ind.type)) : FITTED_PANE_H,
+        pinned: paneHeights[p.id], folded: !!ind?.folded,
+      }
+    })
+    return "priceHeight" in size
+      ? { price: size.priceHeight, heights: wants.map(w => (w.folded ? PANE_FOLDED : w.pinned ?? w.want)) }
+      : sharePanes(size.totalHeight, size.priceFloor ?? 160, wants)
+  })()
+  const priceHeight = share.price
+  const shareKey = share.heights.join(",")
   const stacked: Pane[] = useMemo(() => paneSeries.map(p => ({
     ...p,
+    folded: p.id !== "volume" && !!drawable.find(i => i.id === p.id)?.folded,
     height: p.id === "volume"
       // A SHARE OF THE PRICE AREA, not a fixed height, so the band keeps its
       // proportion on a tall monitor and a short tile alike. 16% on a
@@ -571,8 +597,29 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
       // for a band that is context for the price above it). On a phone a
       // smaller share still, of a chart that is already short (2026-09-11).
       ? (paneHeights.volume ?? Math.round(priceHeight * (narrow ? 0.14 : 0.16)))
-      : (paneHeights[p.id] ?? paneHeightFor(indicatorDef((drawable.find(i => i.id === p.id) ?? drawable[0]).type))),
-  })), [paneSeries, paneHeights, priceHeight, drawable])
+      : (share.heights[oscillators.findIndex(o => o.id === p.id)] ?? FITTED_PANE_H),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })), [paneSeries, paneHeights, priceHeight, drawable, shareKey])
+
+  /** WHAT IS SWITCHED ON AND NOT DRAWN, WITH THE REASON (2026-12-11). A pane
+   * indicator the feed could not support, or the range was too short for,
+   * simply did not appear: the reader added an RSI and nothing happened. The
+   * legend lists it instead, saying why, with the same remove button. It is
+   * still never drawn (the coverage gate above is untouched). */
+  const undrawn = useMemo(() => {
+    if (!data) return []
+    const built = new Set(paneSeries.map(p => p.id))
+    return indicators.flatMap(i => {
+      const def = indicatorDef(i.type)
+      if (def.place !== "pane" || built.has(i.id)) return []
+      const need = def.warmup(i.params)
+      const why = i.hidden ? "hidden"
+        : !data.indicators_reliable ? "not drawn: this feed is too sparse to compute it honestly"
+        : calcBars.length < need ? `not drawn: it needs ${need} bars and this range has ${calcBars.length}`
+        : "not drawn: these bars give it nothing to read"
+      return [{ ind: i, why }]
+    })
+  }, [data, indicators, paneSeries, calcBars.length])
 
   /** The overlay lines, tagged by instance so the legend finds its own. */
   const overlaySeries = useMemo(() => buildOverlays(calcBars, indicators), [calcBars, indicators])
@@ -601,7 +648,7 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
     projection, setProjection, hovered, setHovered, hoverAt, setHoverAt,
     theme, data, isFetching, switching, err, bars, fullBars, live,
     replay, startReplay, exitReplay, selectReplayAt, stepReplay, seekReplay, toggleReplayPlay, setReplaySpeed,
-    stacked, priceHeight, canvasHeight,
+    stacked, priceHeight, canvasHeight, undrawn,
   }
 }
 

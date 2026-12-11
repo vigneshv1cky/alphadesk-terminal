@@ -5,7 +5,7 @@ import {
   RIGHT_GAP, scaledRange, shiftedRange, visibleExtent, xToIndex, yToPrice, zoomAt, type Scale,
 } from "@/lib/chartScales"
 import { useSmoothedRange } from "@/lib/smoothRange"
-import { paneAxisLabel, paneExtent, sessionLayout, volumeColumns, type Pane, type PaneSeries } from "@/components/chart/panes"
+import { PANE_HEAD, paneAxisLabel, paneExtent, sessionLayout, volumeColumns, type Pane, type PaneSeries } from "@/components/chart/panes"
 import { CANDLES, cornerRadius, rectPath } from "@/lib/candleShape"
 import { fitBars } from "@/lib/chartFit"
 import { heikinAshi, type SeriesKind } from "@/lib/series"
@@ -50,7 +50,7 @@ const TAG_RX = 3
 /** How much history the cushion fetches ahead of the reader: a pan's worth,
  * not a screenful. A screenful was 1,500 bars and 170KB per chart. */
 const CUSHION_BARS = 600
-const AXIS_H = 22      // bottom time gutter
+export const AXIS_H = 22      // bottom time gutter
 // Breathing room between the newest bar and the price axis. Reserved in the
 // SCALE rather than added as a one-off margin on the initial view, so it
 // survives every zoom and pan instead of closing up the first time you touch
@@ -98,7 +98,7 @@ export function ChartCanvas({
   bars, kind, scale: scaleMode, height, panes = [],
   gain, loss, accent, grid, text, tagBg, tagFg, tagBorder, bg = "#f3f2f2",
   onProjection, onHover, overlays = [], seriesId, intraday = false, onRemovePane,
-  onResizePane, onPaneSettings,
+  onResizePane, onPaneSettings, paneChrome = true,
   timeZone = "America/New_York", interval, priceLine = true, live = false, controlRef, onContextMenu,
   compares = [], percentFrom = null, percentBase = null, topInset = 0,
   ink,
@@ -162,6 +162,10 @@ export function ChartCanvas({
   onResizePane?: (id: string, height: number) => void
   /** The gear on a pane's header. */
   onPaneSettings?: (id: string) => void
+  /** Whether the canvas draws a pane's name, figures and controls itself.
+   * False where the surface draws them over the canvas instead (the chart's
+   * legend, 2026-12-11); the band at the top of the pane is kept either way. */
+  paneChrome?: boolean
   bars: ChartBar[]
   kind: SeriesKind
   scale: ScaleMode
@@ -530,7 +534,7 @@ export function ChartCanvas({
       d += `${pen ? "L" : "M"}${indexToX(s, idx + 0.5).toFixed(1)},${yOf(p.v).toFixed(1)}`
       pen = true
     }
-    return { d, color: o.color, width: o.width ?? 1 }
+    return { d, color: o.color, width: o.width ?? 1.5 }
   }), [overlays, s, yOf, visLo, visHi, indexByTime])
   const comparePaths = useMemo(() => {
     if (scaleMode !== "percent") return []
@@ -865,6 +869,10 @@ export function ChartCanvas({
     return panes.map(pane => {
       const top = offset
       offset += pane.height
+      // FOLDED TO ITS LEGEND LINE: the rule above it is all the canvas draws.
+      if (pane.folded) {
+        return { pane, top, drawn: [], levels: [], axis: [], lookups: [], colors: [], band: null }
+      }
       const byTimeIdx = indexByTime
       // One column per bar on screen (panes.volumeColumns); the pane's extent
       // is taken from the same columns it draws.
@@ -889,10 +897,15 @@ export function ChartCanvas({
       const ext = allGrouped
         ? { min: 0, max: Math.max(1, ...[...grouped.values()].flat().map(c => c.v)) }
         : paneExtent(pane, onScreen)
-      const inner = Math.max(10, pane.height - 6)
+      // A named pane's lines scale into what is UNDER its legend band
+      // (panes.PANE_HEAD), so a reading near its ceiling no longer runs
+      // through the pane's own name and figures. The band is given up on a
+      // pane too short to spare it.
+      const head = pane.label && pane.height >= PANE_HEAD * 2.5 ? PANE_HEAD : 0
+      const inner = Math.max(10, pane.height - 6 - head)
       const yIn = (v: number) => {
         const r = ext.max - ext.min
-        return top + 3 + (r <= 0 ? inner / 2 : inner - ((v - ext.min) / r) * inner)
+        return top + 3 + head + (r <= 0 ? inner / 2 : inner - ((v - ext.min) / r) * inner)
       }
       const zeroY = yIn(Math.min(Math.max(0, ext.min), ext.max))
       const byTime = byTimeIdx
@@ -956,7 +969,12 @@ export function ChartCanvas({
       const lookups = pane.series.map(ser => new Map(ser.points.map(p => [p.t, p.v])))
       const colors = pane.series.map(ser => ser.color)
       const levels = (pane.levels ?? []).map(v => ({ v, y: yIn(v) }))
-      const axis = [ext.min, (ext.min + ext.max) / 2, ext.max]
+      // Three figures need room for three lines of them: in a band under
+      // 40px the middle one sat on top of both its neighbours (the volume
+      // band of a short tile read "8.4M" and "4.2M" printed through each
+      // other, 2026-12-11), and under 22px even two collide.
+      const axis = (inner >= 40 ? [ext.min, (ext.min + ext.max) / 2, ext.max]
+        : inner >= 22 ? [ext.min, ext.max] : [ext.max])
         .map(v => ({ v, y: yIn(v) }))
       const band = pane.band
         ? { y: Math.min(yIn(pane.band.from), yIn(pane.band.to)),
@@ -1116,6 +1134,19 @@ export function ChartCanvas({
           <clipPath id={clipId}>
             <rect x={0} y={0} width={plotW} height={priceH + panesH} />
           </clipPath>
+          {/* THE PRICE PANE KEEPS ITS OWN DATA (2026-12-11, the owner: "make sure
+              the candles dont overlap the volume bar or indicators"). The clip
+              above covers the price pane AND the panes stacked under it, which
+              is right for what spans them (session bands, dividers) and wrong
+              for the series: once the price scale is held — dragged, or
+              stretched from its gutter — candles below the pane's foot were
+              drawn straight through the volume bars and any indicator pane.
+              Candles, the lines drawn in price space and compared symbols are
+              clipped to the price pane alone; a candle cut by the pane's foot
+              is still correct, it just stops there. */}
+          <clipPath id={`${clipId}-price`}>
+            <rect x={0} y={0} width={plotW} height={priceH} />
+          </clipPath>
           {/* Out-of-session hatching: fine diagonal lines in the ink colour. */}
           <pattern id={`${clipId}-hatch`} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <line x1={0} y1={0} x2={0} y2={6} stroke={ink ?? text} strokeOpacity={0.22} strokeWidth={1} />
@@ -1224,17 +1255,8 @@ export function ChartCanvas({
           )
         })()}
 
-        {/* the end of the feed's history, named where the reader meets it */}
-        {fitNote && to >= edgeLen - 1 && !(historyNote && from < 8) && (
-          <text x={8} y={topInset + 16} fill={text} fontSize={11} className="tnum">
-            {fitNote.split("\n").map((line, k) => <tspan key={k} x={8} dy={k ? 14 : 0}>{line}</tspan>)}
-          </text>
-        )}
-        {historyNote && from < 8 && (
-          <text x={8} y={topInset + 16} fill={text} fontSize={11} className="tnum">{historyNote}</text>
-        )}
-
         {/* the series */}
+        <g clipPath={`url(#${clipId}-price)`}>
         {kind === "area" && <path d={paths.area} fill={accent} fillOpacity={0.14} />}
         {kind === "hlc" && <path d={paths.hlc} fill={accent} fillOpacity={0.14} />}
         {(kind === "line" || kind === "area" || kind === "hlc") && (
@@ -1319,6 +1341,29 @@ export function ChartCanvas({
         {comparePaths.map(c => (
           <path key={c.symbol} d={c.d} fill="none" stroke={c.color} strokeWidth={1.5} strokeLinejoin="round" />
         ))}
+        </g>
+
+        {/* THE CHART'S OWN SENTENCES, AT THE FOOT OF THE PRICE PANE (2026-12-11).
+            They were printed at the top-left BEFORE the series, which is where
+            the legend's rows are and what the candles are drawn over: on a
+            chart with a moving average the legend printed across the sentence
+            and a wick struck through both. They are drawn after the series
+            now, at the pane's bottom-left where nothing else is written, each
+            letter on a rim of the ground colour so a candle behind it does
+            not cut it. The end of the feed's history is still named where the
+            reader meets it. */}
+        {(() => {
+          const lines = historyNote && from < 8 ? [historyNote]
+            : fitNote && to >= edgeLen - 1 ? fitNote.split("\n") : []
+          if (!lines.length || priceH < 120) return null
+          return (
+            <text x={8} y={priceH - 8 - (lines.length - 1) * 14} fill={text} fontSize={11} className="tnum"
+                  style={{ stroke: "var(--card)", strokeWidth: 4, strokeLinejoin: "round", paintOrder: "stroke" }}
+                  pointerEvents="none">
+              {lines.map((line, k) => <tspan key={k} x={8} dy={k ? 14 : 0}>{line}</tspan>)}
+            </text>
+          )
+        })()}
 
         {/* the stacked panes */}
         {paneLayout.map(({ pane, top, drawn, levels, lookups, colors, band }) => (
@@ -1329,7 +1374,7 @@ export function ChartCanvas({
                 and the pane's height follows, the price pane above giving or
                 taking the difference. Pointer capture, like the gutters —
                 a resize of any real size leaves the band at once. */}
-            {onResizePane && (
+            {onResizePane && !pane.folded && (
               <rect x={0} y={top - 3} width={plotW} height={7} fill="transparent"
                 style={{ cursor: "ns-resize", touchAction: "none" }}
                 pointerEvents="all"
@@ -1388,7 +1433,7 @@ export function ChartCanvas({
                 price, and an indicator deserves the same. Falls back to the
                 latest bar when nothing is hovered, so it reads as a current
                 value rather than going blank. */}
-            {pane.label && (() => {
+            {paneChrome && pane.label && (() => {
               const at = bars[hoveredIdx >= 0 ? hoveredIdx : bars.length - 1]?.t
               return (
                 <text x={4} y={top + 12} fontSize={10} className="tnum">
@@ -1407,7 +1452,7 @@ export function ChartCanvas({
             })()}
             {/* Drop the pane from where it is, rather than reopening the menu
                 to find the row you just ticked. */}
-            {onPaneSettings && pane.id !== "volume" && (
+            {paneChrome && onPaneSettings && pane.id !== "volume" && (
               <g
                 style={{ cursor: "pointer" }}
                 role="button" tabIndex={0} aria-label={`Settings for ${pane.label ?? pane.id}`}
@@ -1422,7 +1467,7 @@ export function ChartCanvas({
                 <title>Settings for {pane.label ?? pane.id}</title>
               </g>
             )}
-            {onRemovePane && pane.id !== "volume" && (
+            {paneChrome && onRemovePane && pane.id !== "volume" && (
               <g
                 style={{ cursor: "pointer" }}
                 role="button" tabIndex={0} aria-label={`Remove ${pane.label ?? pane.id}`}
@@ -1458,7 +1503,7 @@ export function ChartCanvas({
               // Turned INWARD at the edges: the ceiling reads below its line
               // and the floor above it, so neither sits on the boundary it
               // shares with the pane's neighbour. The middle one is centred.
-              const y = i === axis.length - 1 ? a.y + 10 : i === 0 ? a.y - 3 : a.y + 3.5
+              const y = i === axis.length - 1 ? a.y + 10 : i === 0 ? a.y - 3 : a.y + 3.5   // a lone figure is the ceiling
               return crowded(y) ? null : (
                 <text key={i} x={plotW + 6} y={y} fill={text} fontSize={10} className="tnum">
                   {paneAxisLabel(a.v, pane.compact)}

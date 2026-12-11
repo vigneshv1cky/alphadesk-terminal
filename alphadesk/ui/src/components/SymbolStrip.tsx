@@ -45,7 +45,11 @@ export function SymbolStrip() {
               onClick={() => activate(symbol)}
               aria-current={on ? "true" : undefined}
               aria-label={on ? `${symbol}, scoping the board` : `Scope the board to ${symbol}`}
-              className="cursor-pointer"
+              // THE WHOLE CHIP PICKS THE SYMBOL (2026-12-11): the button is the
+              // ticker's 18px of text inside a 28px chip, so a press on the
+              // chip's own padding did nothing. Its area reaches the chip's top,
+              // bottom and left edge, and stops short of the cross's.
+              className="relative cursor-pointer after:absolute after:-inset-y-[5px] after:-left-[10px] after:-right-[4px] after:content-['']"
             >
               {symbol}
             </button>
@@ -58,7 +62,8 @@ export function SymbolStrip() {
                 type="button"
                 onClick={() => remove(symbol)}
                 aria-label={`Close ${symbol}`}
-                className="text-label text-muted-foreground hover:text-foreground"
+                // the cross is a small glyph; the press is taken on the area around it (2026-12-11)
+                className="relative text-label text-muted-foreground after:absolute after:-inset-[6px] after:content-[''] hover:text-foreground"
               >
                 ✕
               </button>

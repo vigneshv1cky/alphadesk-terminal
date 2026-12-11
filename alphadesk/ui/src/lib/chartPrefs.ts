@@ -98,6 +98,7 @@ export function normalizeIndicator(raw: unknown): Indicator | null {
   if (typeof r.color === "string" && (/^var\(--[\w-]+\)$/.test(r.color) || /^#[0-9a-f]{3,8}$/i.test(r.color))) out.color = r.color
   if (typeof r.width === "number" && r.width >= 1 && r.width <= 4) out.width = r.width
   if (r.hidden === true) out.hidden = true
+  if (r.folded === true) out.folded = true
   return out
 }
 

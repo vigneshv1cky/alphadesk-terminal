@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
-import { ChartCanvas } from "@/components/chart/ChartCanvas"
+import { AXIS_H, ChartCanvas } from "@/components/chart/ChartCanvas"
 import { ChartDrawings, DrawingToolbar, nextId } from "@/components/ChartDrawings"
-import { IndicatorLegend, IndicatorSettings } from "@/components/chart/IndicatorPanel"
+import { IndicatorLegend, IndicatorSettings, PaneLegends } from "@/components/chart/IndicatorPanel"
 import type { ChartEngine } from "@/lib/chartEngine"
 import { menuItemCls, menuPanelCls } from "@/components/terminal"
 import { CHROME } from "@/components/ChartToolbar"
@@ -102,6 +102,9 @@ export function ChartSurface({ e, legendTop, toolsAlwaysOn = false, children }: 
 }) {
   const { data } = e
   const [menu, setMenu] = useState<MenuAt | null>(null)
+  // How much of the plot's top the legend's chips cover: the candles keep out
+  // from under it, as they do from under the readout above it.
+  const [legendH, setLegendH] = useState(0)
   // Drawing is the /chart workspace's alone, and not on a phone (2026-09-18):
   // the tool column took 34px of a 375px screen, and placing anchors by
   // finger on a small chart is not a real use.
@@ -118,10 +121,20 @@ export function ChartSurface({ e, legendTop, toolsAlwaysOn = false, children }: 
     ? { price: q?.previous_close ?? null, index: prevIdx }
     : null
   if (!data) return null
+  // THE CANDLES KEEP OUT FROM UNDER THE READOUT AND THE LEGEND, UP TO A POINT
+  // (2026-12-11). The inset is what the surface draws over the top of the
+  // plot; the series is scaled to stay below it. On a short price pane that
+  // could be most of the pane — 118px of 258 with three oscillators stacked
+  // under it — and the candles were flattened into what was left. The inset
+  // is never more than two fifths of the pane: past that the candles pass
+  // under the legend's chips, which are drawn on the card's own ground and
+  // stay readable.
+  const pricePane = Math.max(40, e.canvasHeight - AXIS_H - e.stacked.reduce((n, p) => n + p.height, 0))
+  const topInset = Math.min((legendTop ?? 0) + (legendH ? legendH + 6 : 0), Math.round(pricePane * 0.4))
   return (
     // The tool column sits BESIDE the canvas, not over it: a strip floating
     // on the plot hid the bars under it, and the canvas measures its own
-    // width so it simply gives the column its 34px.
+    // width so it simply gives the column its room.
     <div className={`${CHROME} flex`}>
       {drawable && (
         <DrawingToolbar
@@ -184,12 +197,15 @@ export function ChartSurface({ e, legendTop, toolsAlwaysOn = false, children }: 
           onRemovePane={e.removeIndicator}
           onResizePane={e.setPaneHeight}
           onPaneSettings={e.setSettingsId}
+          // The surface draws every pane's name, figures and controls itself
+          // (IndicatorPanel), as chips over the canvas.
+          paneChrome={false}
           timeZone={e.timeZone}
           interval={data.interval}
           priceLine={e.priceLine}
           // The workspace draws its readout over the plot; the series keeps
           // out from under it. The tile's readout sits above the canvas.
-          topInset={legendTop ?? 0}
+          topInset={topInset}
           // No older pages (2026-10-14, the owner): the chart shows the range
           // picked and no more; a longer range is the way further back.
           focusFrom={e.focusFrom}
@@ -227,7 +243,8 @@ export function ChartSurface({ e, legendTop, toolsAlwaysOn = false, children }: 
           // projection's business either way.
           height={e.canvasHeight}
         />}
-        <IndicatorLegend e={e} top={legendTop} />
+        <IndicatorLegend e={e} top={legendTop} onHeight={setLegendH} />
+        <PaneLegends e={e} />
         {children}
         <IndicatorSettings e={e} />
         {menu && <ContextMenu e={e} at={menu} drawable={drawable} onClose={() => setMenu(null)} />}

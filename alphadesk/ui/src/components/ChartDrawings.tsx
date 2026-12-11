@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { ChevronDown, Lock, LockOpen, Trash2 } from "lucide-react"
+import { ChevronRight, Lock, LockOpen, Trash2 } from "lucide-react"
 import type { Projection } from "@/components/chart/ChartCanvas"
 import type { ChartBar } from "@/lib/api"
 import { measureLines } from "@/lib/measure"
@@ -1152,16 +1152,36 @@ export function DrawingToolbar({
   // selection, 5px corners. A disabled cell keeps taking the pointer so its
   // tip still says what the control is, and fades its icon, not the tip.
   const cell = (on: boolean, extra = "") => btnCls({ variant: "ghost", icon: true, active: on },
-    cn("group relative h-[28px] w-[30px] rounded-sm font-normal disabled:pointer-events-auto disabled:opacity-100 disabled:hover:bg-transparent disabled:[&>svg]:opacity-35", extra))
+    cn("group relative h-[28px] w-[28px] rounded-md font-normal disabled:pointer-events-auto disabled:opacity-100 disabled:hover:bg-transparent disabled:[&>svg]:opacity-35", extra))
+  const rule = <span className="my-[3px] h-px w-[16px] shrink-0 bg-card-rule" />
+  // WHAT CANNOT ACT IS NOT SHOWN. Lock, remove, undo and redo stood greyed out
+  // down the column on a chart with nothing drawn: four buttons that did
+  // nothing, a third of the column. They arrive with the first drawing.
+  const hasDrawings = count > 0
+  const hasHistory = canUndo || canRedo
 
   return (
-    <div ref={box} data-drawing-ui
-      className="relative flex w-[34px] shrink-0 flex-col items-center gap-0.5 border-r border-row-rule bg-panel py-1">
+    // A PALETTE BESIDE THE CHART, NOT A SLAB DOWN ITS SIDE (2026-12-11, the
+    // owner, of a screenshot of the column: "change the design of this to
+    // more modern"). It was a grey strip the height of the chart with a rule
+    // down its edge. It is the same tools on a card of their own — the card
+    // every menu and panel here is drawn on, 12px corners, its hairline and
+    // its shadow — as tall as the tools it holds and no taller. Still BESIDE
+    // the canvas, in a gutter of its own: floated over the plot it hid the
+    // bars under it, which is why it was moved off once already.
+    // THE GUTTER IS 40px, SIX MORE THAN THE STRIP IT REPLACES, AND NO WIDER ON
+    // PURPOSE. Every pixel here comes off the plot, and the chart picks its
+    // bar by what fits at 3px a bar: at 50px a year of daily bars (254) no
+    // longer fitted a 1,440px window with the side panel open, and the same
+    // chart opened on weekly candles instead (measured: 753px of plot for the
+    // 762 it needs; at 40px, 763).
+    <div ref={box} data-drawing-ui className="relative flex w-[40px] shrink-0 flex-col items-start pl-[4px] pt-[6px]">
+      <div className="flex flex-col items-center gap-[2px] rounded-xl border border-card-border bg-card p-[2px] shadow-card">
       <button type="button" aria-label="Crosshair" aria-pressed={tool === "none"}
         onClick={() => onTool("none")} className={cell(tool === "none")}>
         <Glyph kind="cursor" /><Tip label="Crosshair" keys="Esc" />
       </button>
-      <span className="my-1.5 h-px w-6 bg-border" />
+      {rule}
       {TOOL_GROUPS.map(g => {
         const current = last[g.id] ?? g.tools[0].id
         const on = g.tools.some(t => t.id === tool)
@@ -1176,15 +1196,17 @@ export function DrawingToolbar({
                   keys={g.tools.find(t => t.id === current)?.key} />
               )}
               {g.tools.length > 1 && (
-                // A CHEVRON, NOT A CORNER TRIANGLE (2026-12-07, the owner: "a
-                // bit modern"). The 7px "◢" was a text glyph doing a control's
-                // job: it sat off the optical centre and said nothing about
-                // direction. Eight pixels of the app's own icon set, in the
-                // corner where the eye already goes, at 60% until hover.
+                // THE RIGHT EDGE OPENS THE REST OF THE GROUP (2026-12-11). It
+                // was a 9px square in the cell's corner: a chevron pointing
+                // down at a menu that opens to the right, and too small to
+                // land a mouse on. The whole right edge of the cell takes the
+                // press now, 9px by the cell's height, with the chevron
+                // pointing where the menu comes out; it firms up when the
+                // pointer is on the cell.
                 <span role="button" aria-label={`More ${g.label.toLowerCase()} tools`}
                   onClick={e => { e.stopPropagation(); setOpen(o => (o === g.id ? null : g.id)) }}
-                  className="absolute bottom-[1px] right-[1px] flex h-[9px] w-[9px] items-center justify-center rounded-[2px] text-muted-foreground/60 group-hover:text-foreground">
-                  <ChevronDown size={8} strokeWidth={2.5} />
+                  className="absolute inset-y-0 right-0 flex w-[9px] items-center justify-center rounded-r-md text-muted-foreground/50 hover:bg-foreground/10 hover:!text-foreground group-hover:text-muted-foreground">
+                  <ChevronRight size={8} strokeWidth={2.5} />
                 </span>
               )}
             </button>
@@ -1206,36 +1228,49 @@ export function DrawingToolbar({
           </div>
         )
       })}
-      <span className="my-1.5 h-px w-6 bg-border" />
+      {rule}
       <button type="button" aria-label="Magnet"
         aria-pressed={magnet} onClick={() => onMagnet(!magnet)} className={cell(magnet)}>
         <Glyph kind="magnet" /><Tip label={magnet ? "Magnet on — snaps to open, high, low, close" : "Magnet — snap to open, high, low, close"} />
       </button>
-      <button type="button"
-        aria-label={visible ? "Hide drawings" : "Show drawings"}
-        onClick={() => onVisible(!visible)} className={cell(!visible)}>
-        <Glyph kind={visible ? "eye" : "eyeoff"} /><Tip label={visible ? "Hide drawings" : "Show drawings"} />
-      </button>
-      <button type="button" aria-label="Lock all drawings"
-        aria-pressed={allLocked} onClick={onLockAll} disabled={!count} className={cell(allLocked)}>
-        <Glyph kind="lock" /><Tip label={allLocked ? "Unlock all drawings" : "Lock all drawings"} />
-      </button>
-      <button type="button"
-        aria-label="Remove all drawings" onClick={onClear} disabled={!count} className={cell(false, "hover:!text-loss")}>
-        <Glyph kind="trash" /><Tip label={count ? `Remove all ${count} drawing${count === 1 ? "" : "s"}` : "Nothing to remove"} />
-      </button>
-      <span className="my-1 h-px w-5 bg-border" />
-      <button type="button" aria-label="Undo" onClick={onUndo} disabled={!canUndo} className={cell(false)}>
-        <Glyph kind="undo" /><Tip label="Undo" keys="⌘Z" />
-      </button>
-      <button type="button" aria-label="Redo" onClick={onRedo} disabled={!canRedo} className={cell(false)}>
-        <Glyph kind="redo" /><Tip label="Redo" keys="⇧⌘Z" />
-      </button>
-      <div className="flex-1" />
-      {closable && (
-        <button type="button" aria-label="Close drawing tools"
-          onClick={onClose} className={cell(false)}>✕<Tip label="Close drawing tools" /></button>
+      {(hasDrawings || !visible) && (
+        <button type="button"
+          aria-label={visible ? "Hide drawings" : "Show drawings"}
+          onClick={() => onVisible(!visible)} className={cell(!visible)}>
+          <Glyph kind={visible ? "eye" : "eyeoff"} /><Tip label={visible ? "Hide drawings" : "Show drawings"} />
+        </button>
       )}
+      {hasDrawings && (
+        <>
+          <button type="button" aria-label="Lock all drawings"
+            aria-pressed={allLocked} onClick={onLockAll} className={cell(allLocked)}>
+            <Glyph kind="lock" /><Tip label={allLocked ? "Unlock all drawings" : "Lock all drawings"} />
+          </button>
+          <button type="button"
+            aria-label="Remove all drawings" onClick={onClear} className={cell(false, "hover:!text-loss")}>
+            <Glyph kind="trash" /><Tip label={`Remove all ${count} drawing${count === 1 ? "" : "s"}`} />
+          </button>
+        </>
+      )}
+      {hasHistory && (
+        <>
+          {rule}
+          <button type="button" aria-label="Undo" onClick={onUndo} disabled={!canUndo} className={cell(false)}>
+            <Glyph kind="undo" /><Tip label="Undo" keys="⌘Z" />
+          </button>
+          <button type="button" aria-label="Redo" onClick={onRedo} disabled={!canRedo} className={cell(false)}>
+            <Glyph kind="redo" /><Tip label="Redo" keys="⇧⌘Z" />
+          </button>
+        </>
+      )}
+      {closable && (
+        <>
+          {rule}
+          <button type="button" aria-label="Close drawing tools"
+            onClick={onClose} className={cell(false)}>✕<Tip label="Close drawing tools" /></button>
+        </>
+      )}
+      </div>
     </div>
   )
 }

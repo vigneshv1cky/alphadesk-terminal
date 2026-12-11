@@ -84,7 +84,10 @@ export default function FilingsPage() {
       subtitle="what companies just filed with the SEC — most of it never reaches a newswire"
       // A fixed box the reader's two panes scroll inside (2026-10-05): the list and
       // the filing each scroll on their own, so neither carries the other away.
-      scroll="calc(100vh - 230px)"
+      // 217, not 230, since 2026-12-11: the board's chips moved into the bar and
+      // their 45px band went, and the page's own insets grew with the spacing
+      // step; the panel ends one gutter above the foot of the window again.
+      scroll="calc(100vh - 217px)"
       // OUTSIDE THE SCROLLER, like the News toolbar beside it: a control that
       // names what the list shows must not scroll away with the rows it
       // labels. It wraps rather than scrolling sideways, which is the rule for
