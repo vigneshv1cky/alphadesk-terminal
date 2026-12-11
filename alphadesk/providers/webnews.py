@@ -1,0 +1,509 @@
+"""NEWS READ OFF PUBLIC PAGES, WITH NO KEY (2026-12-11).
+
+The owner, over one afternoon: "we need better news, free ones", then "rss is
+slow", then "i dont mind scraping too". Every figure below was measured that
+day, on the board's own names and that day's movers.
+
+WHAT WAS WRONG. Alpaca's feed has been one publisher since November: its
+newest NVIDIA story was four hours old and its newest on Tesla and Apple over
+a day. Finnhub's free company news ran 55 to 71 minutes behind on every name
+tried. A stock up 282% (YSXT) had no headline in the window at all. Google
+News' RSS, the obvious free answer, first showed a story a median 27 minutes
+after the story's own stamp.
+
+WHAT ANSWERS QUICKLY, each read here as a scraped source: no key, off until
+the reader switches it on from the Account page, marked as scraped wherever
+it is listed (providers/scraped.py is the same arrangement for market data).
+
+  * TRADINGVIEW's headline address. Reuters, Dow Jones Newswires, Benzinga
+    and the press wires, for the whole US market or for one symbol, each item
+    carrying the symbols it is about. The newest item is about a minute old
+    at their end. It is the one source here that fills the news WINDOW.
+  * FINVIZ's quote page. One company at a time, the freshest list read that
+    day (the newest NVIDIA headline six minutes old), with links straight to
+    the publishers.
+  * A WEB SEARCH for the company by name (DuckDuckGo's news search, which is
+    Bing's index). Slow, as every search index is — stories that newly
+    appeared were a median three hours old — and wide: it is where the
+    pieces on why a small stock moved were, when nothing else had one. So it
+    is asked LAST and only for a symbol the two above left with nothing
+    recent (LAST_RESORT).
+
+THEY ARE ASKED FOR A SHORT LIST, NOT FOR THE MARKET. A page read one symbol
+at a time cannot discover what is moving; the reader's own lists already have:
+the board, the day's gainers, losers and most active, and the halts. That is
+the watch list ingest/news_watch.py keeps, and the only symbols these are
+asked about besides a panel the reader opens.
+
+THREE RULES, each kept on purpose:
+
+  * HONESTLY IDENTIFIED. Every request says "AlphaDesk/1.0 (market research
+    terminal)", the same words the other scraped sources send. All three
+    sites answered it. Nothing here imitates a browser, and a site that stops
+    answering is reported as refusing (the Account page's check), not worked
+    around.
+  * TRADINGVIEW'S TEN-MINUTE CACHE IS LEFT ALONE. Every address there is
+    served from a cache for ten minutes. Adding a changing parameter would
+    get a fresh copy each time by making their servers build one for us
+    alone; instead the copy's own age is read and the address is not asked
+    again until that copy has expired. It is therefore about five minutes
+    behind on average and never more than ten.
+  * A HEADLINE AND A LINK, NEVER THE PAGE. These return what the listing
+    shows. Reading a linked page is a separate switch (ingest/pagereader.py)
+    and happens when the reader opens a story.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+import threading
+import time
+from datetime import date, datetime, timezone
+from html import unescape
+from urllib.parse import quote, urlencode
+from zoneinfo import ZoneInfo
+
+from alphadesk.providers import scraped as _scraped
+from alphadesk.providers.base import Article, ProviderError
+from alphadesk.providers.registry import register
+
+log = logging.getLogger("alphadesk.providers.webnews")
+
+#: The words every scraped source here introduces itself with.
+USER_AGENT = "AlphaDesk/1.0 (market research terminal)"
+#: Tickers kept per story, as in providers/news.py.
+MAX_STORY_TICKERS = 30
+NEW_YORK = ZoneInfo("America/New_York")
+
+
+def _get(url: str, accept: str, timeout: float = 15.0) -> tuple[str, dict[str, str]]:
+    """One paced GET, honestly identified: the text and the reply's headers
+    (lower-cased). A refusal or an unreachable site is a ProviderError that
+    says which, so the Account page can tell the reader."""
+    from urllib.error import HTTPError, URLError
+    from urllib.request import Request, urlopen
+
+    _scraped._slot()
+    req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            return (resp.read().decode("utf-8", "replace"),
+                    {k.lower(): v for k, v in resp.headers.items()})
+    except HTTPError as exc:
+        raise ProviderError(f"scraped source refused ({exc.code})") from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise ProviderError(f"scraped source unreachable: {exc}") from exc
+
+
+def _epoch(dt: datetime) -> float:
+    return (dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def _iso(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat(timespec="seconds")
+
+
+def _plain(text: str) -> str:
+    """A snippet with its markup taken out."""
+    return re.sub(r"\s+", " ", unescape(re.sub(r"(?s)<[^>]+>", "", text or ""))).strip()
+
+
+# ── TradingView ───────────────────────────────────────────────────────────
+
+_TV = "https://news-headlines.tradingview.com/v2/headlines"
+#: The exchanges a US-listed ticker is filed under there, in the order tried
+#: when nothing here knows where it is listed. A bare ticker, or the wrong
+#: exchange, answers nothing at all.
+TV_EXCHANGES = ("NASDAQ", "NYSE", "AMEX")
+_TV_US = frozenset(TV_EXCHANGES) | {"CBOE"}
+#: Their word for each exchange the symbol list names. NYSE Arca is "AMEX"
+#: there (AMEX:SPY), and a class share is written with a dot (NYSE:BRK.B):
+#: both checked against the live address on 2026-12-11.
+_TV_VENUE = {"NASDAQ": "NASDAQ", "NYSE": "NYSE", "ARCA": "AMEX", "NYSEARCA": "AMEX", "AMEX": "AMEX",
+             "BATS": "CBOE", "CBOE": "CBOE", "OTC": "OTC"}
+#: The least an address is left alone for, whatever its headers say.
+_TV_MIN_REST_S = 60.0
+#: A symbol no exchange answered for is not tried again for this long.
+_TV_UNKNOWN_S = 6 * 3600.0
+
+_tv_lock = threading.Lock()
+_tv_copies: dict[str, tuple[float, list[dict]]] = {}      # address -> (good until, items)
+_tv_exchange: dict[str, tuple[float, str | None]] = {}    # symbol -> (decided at, exchange)
+
+
+def cache_rest_s(headers: dict[str, str]) -> float:
+    """How long the copy just received stays the one their cache will serve:
+    its allowed age less the age it already has. Pure."""
+    m = re.search(r"max-age=(\d+)", headers.get("cache-control") or "")
+    allowed = float(m.group(1)) if m else 600.0
+    try:
+        age = float(headers.get("age") or 0)
+    except ValueError:
+        age = 0.0
+    return max(_TV_MIN_REST_S, allowed - age)
+
+
+def _tv_items(params: dict[str, str]) -> list[dict]:
+    """The items at one address, asked for again only once the copy their
+    cache holds has expired — see the module's note on why."""
+    url = _TV + "?" + urlencode({"client": "web", "lang": "en", **params})
+    now = time.monotonic()
+    with _tv_lock:
+        held = _tv_copies.get(url)
+        if held and now < held[0]:
+            return held[1]
+    text, headers = _get(url, "application/json")
+    try:
+        items = json.loads(text).get("items") or []
+    except (ValueError, AttributeError) as exc:
+        raise ProviderError("scraped source answered something that is not its list") from exc
+    items = [i for i in items if isinstance(i, dict)]
+    with _tv_lock:
+        _tv_copies[url] = (time.monotonic() + cache_rest_s(headers), items)
+        if len(_tv_copies) > 800:
+            _tv_copies.clear()
+    return items
+
+
+def tv_tickers(related) -> list[str]:
+    """The US tickers out of an item's related symbols ("NASDAQ:IEP"). Pure."""
+    out: list[str] = []
+    for r in related or []:
+        raw = str((r or {}).get("symbol") if isinstance(r, dict) else r or "")
+        exchange, _, ticker = raw.partition(":")
+        ticker = ticker.strip().upper().replace(".", "-")
+        if exchange in _TV_US and ticker and ticker not in out:
+            out.append(ticker)
+    return out
+
+
+def tv_articles(items: list[dict], floor: float, limit: int, symbol: str | None = None) -> list[Article]:
+    """Items as stories, newest first, none older than `floor` (epoch). Asked
+    for one symbol, every story is about it whether or not its own list kept
+    the ticker. Pure."""
+    out: list[Article] = []
+    for it in items:
+        try:
+            at = float(it.get("published") or 0)
+        except (TypeError, ValueError):
+            continue
+        title = str(it.get("title") or "").strip()
+        ident = str(it.get("id") or "")
+        if at < floor or not title or not ident:
+            continue
+        tickers = tv_tickers(it.get("relatedSymbols"))
+        if symbol:
+            tickers = [symbol, *(t for t in tickers if t != symbol)]
+        if not tickers:
+            continue                       # the window groups by symbol
+        path, link = str(it.get("storyPath") or ""), str(it.get("link") or "")
+        url = link if link.startswith("http") else ("https://www.tradingview.com" + path if path.startswith("/") else "")
+        out.append(Article(id=f"tradingview-{ident}", title=title, url=url, published_at=_iso(at),
+                           symbols=tickers[:MAX_STORY_TICKERS],
+                           source=str(it.get("source") or "TradingView")))
+    out.sort(key=lambda a: a.published_at, reverse=True)
+    return out[:limit]
+
+
+class TradingViewNews:
+    """Headlines from TradingView's own address. Market-wide for the window,
+    or one symbol at a time."""
+
+    name = "tradingview"
+    official = False
+    capabilities: tuple[str, ...] = ()
+    READS_SYMBOL = True
+    PAGES_BACK = False
+    READS_CRYPTO = False
+    MARKET_WIDE = True
+    #: Asked about the reader's watch list (ingest/news_watch.py), no oftener
+    #: than this per symbol: its copies are ten minutes old at most anyway.
+    WATCH_EVERY_S = 600.0
+
+    def __init__(self, *, api_key: str | None = None, api_secret: str | None = None) -> None:
+        pass
+
+    def fetch(self, since: datetime, limit: int = 200, until: datetime | None = None,
+              symbols: list[str] | None = None) -> list[Article]:
+        floor = _epoch(since)
+        if not symbols:
+            return tv_articles(_tv_items({"market": "stock", "market_country": "US"}), floor, limit)
+        out: list[Article] = []
+        seen: set[str] = set()
+        for raw in symbols:
+            sym = str(raw or "").strip().upper()
+            if not sym or "-USD" in sym:
+                continue
+            for a in tv_articles(self._symbol_items(sym), floor, limit, sym):
+                if a.id not in seen:
+                    seen.add(a.id)
+                    out.append(a)
+        return out[:limit]
+
+    def _symbol_items(self, symbol: str) -> list[dict]:
+        """One symbol's items. The exchange has to be named. Where the symbol
+        list says exactly which it is, that one is asked and an empty answer
+        means no news. Where it does not (the SEC's file writes NYSE, NYSE
+        American and NYSE Arca all as "NYSE"; an unlisted symbol has none),
+        each candidate is tried once and the one that answered is remembered;
+        a symbol none answered for is left alone for six hours."""
+        from alphadesk.config import listing_venue
+        theirs = symbol.replace("-", ".")
+        venue = listing_venue(symbol)
+        mapped = _TV_VENUE.get(venue or "")
+        if mapped and venue != "NYSE":
+            return _tv_items({"symbol": f"{mapped}:{theirs}"})
+        now = time.monotonic()
+        with _tv_lock:
+            known = _tv_exchange.get(symbol)
+        if known and (known[1] or now - known[0] < _TV_UNKNOWN_S):
+            return _tv_items({"symbol": f"{known[1]}:{theirs}"}) if known[1] else []
+        for exchange in (("NYSE", "AMEX") if venue == "NYSE" else TV_EXCHANGES):
+            items = _tv_items({"symbol": f"{exchange}:{theirs}"})
+            if items:
+                with _tv_lock:
+                    _tv_exchange[symbol] = (now, exchange)
+                return items
+        with _tv_lock:
+            _tv_exchange[symbol] = (now, None)
+        return []
+
+
+# ── Finviz ────────────────────────────────────────────────────────────────
+
+_FV_STAMP = re.compile(r"^(?:(Today|[A-Z][a-z]{2}-\d{2}-\d{2})\s+)?(\d{1,2}:\d{2}[AP]M)$")
+
+
+def finviz_rows(html: str, today: date) -> list[tuple[str, str, str, str]]:
+    """(published, headline, link, publisher) for each row of a quote page's
+    news table, newest first as the page lists them. Pure.
+
+    THE DAY IS STATED ONCE AND CARRIED. The first row of a day reads "Today
+    01:59PM" or "Dec-10-26 08:00PM"; the rows under it give the time alone.
+    The clock is New York's. A row met before any day has been stated cannot
+    be placed and is left out."""
+    from bs4 import BeautifulSoup
+
+    table = BeautifulSoup(html or "", "html.parser").find("table", id="news-table")
+    if table is None:
+        return []
+    out: list[tuple[str, str, str, str]] = []
+    day: date | None = None
+    for tr in table.find_all("tr"):
+        cell, link = tr.find("td"), tr.find("a", class_="tab-link-news")
+        if cell is None or link is None:
+            continue
+        m = _FV_STAMP.match(" ".join(cell.get_text(" ").split()))
+        if not m:
+            continue
+        if m.group(1):
+            try:
+                day = today if m.group(1) == "Today" else datetime.strptime(m.group(1), "%b-%d-%y").date()
+            except ValueError:
+                day = None
+        if day is None:
+            continue
+        clock = datetime.strptime(m.group(2), "%I:%M%p").time()
+        at = datetime.combine(day, clock, tzinfo=NEW_YORK).astimezone(timezone.utc)
+        title = " ".join(link.get_text(" ").split())
+        href = str(link.get("href") or "").strip()
+        if href.startswith("/"):
+            href = "https://finviz.com" + href
+        if not title or not href.startswith("http"):
+            continue
+        right = tr.find("div", class_="news-link-right")
+        publisher = " ".join((right.get_text(" ") if right else "").split()).strip("() ")
+        out.append((at.isoformat(timespec="seconds"), title, href, publisher or "Finviz"))
+    return out
+
+
+class FinvizNews:
+    """One company's headlines from its Finviz quote page, with the
+    publishers' own links. It cannot fill the window: a page is one symbol."""
+
+    name = "finviz"
+    official = False
+    capabilities: tuple[str, ...] = ()
+    READS_SYMBOL = True
+    PAGES_BACK = False
+    READS_CRYPTO = False
+    #: One page per company — cannot fill the market-wide window, so the poll
+    #: skips it and leaves its error state to news_watch and symbol opens.
+    MARKET_WIDE = False
+    WATCH_EVERY_S = 180.0
+
+    def __init__(self, *, api_key: str | None = None, api_secret: str | None = None) -> None:
+        pass
+
+    def fetch(self, since: datetime, limit: int = 200, until: datetime | None = None,
+              symbols: list[str] | None = None) -> list[Article]:
+        if not symbols:
+            return []
+        floor = since.astimezone(timezone.utc).isoformat(timespec="seconds") if since.tzinfo \
+            else since.replace(tzinfo=timezone.utc).isoformat(timespec="seconds")
+        today = datetime.now(NEW_YORK).date()
+        out: list[Article] = []
+        for raw in symbols:
+            sym = str(raw or "").strip().upper()
+            if not sym or "-USD" in sym:
+                continue
+            page, _ = _get(f"https://finviz.com/quote.ashx?t={quote(sym)}&p=d", "text/html")
+            for at, title, href, publisher in finviz_rows(page, today):
+                if at < floor:
+                    continue
+                out.append(Article(id="finviz-" + hashlib.sha1(href.encode()).hexdigest()[:16],
+                                   title=title, url=href, published_at=at, symbols=[sym],
+                                   source=publisher))
+                if len(out) >= limit:
+                    return out
+        return out
+
+
+# ── a web search, by the company's name ───────────────────────────────────
+
+_JOINING = frozenset({"of", "and", "&", "the", "de", "la"})
+
+
+def search_phrase(symbol: str) -> str | None:
+    """What to search for to find news about a company: the two leading words
+    of its name in quotes ("YSX Tech", "Ace Green"), or its one word with
+    "stock" beside it (NVIDIA stock). The name is the one its broker lists it
+    under where that differs from the SEC's, because that is the name it
+    trades under now. None for a symbol with no company name (a coin) and for
+    a fund, which a search by name cannot be about."""
+    from alphadesk.config import company_names
+    from alphadesk.ingest.related_funds import _FUND_WORDS
+    from alphadesk.newsquery import _NAME_TAIL
+    names = company_names(symbol)
+    if not names or "-USD" in symbol.upper() or "/" in symbol:
+        return None
+    name = names[-1]
+    if any(re.search(rf"(?<![a-z]){w}(?![a-z])", name.lower()) for w in _FUND_WORDS):
+        return None
+    cut = _NAME_TAIL.search(name.upper())
+    lead = [w.strip(".,;:()'\"") for w in (name[:cut.start()] if cut else name).split()]
+    lead = [w for w in lead if w]
+    if not lead:
+        return None
+    if len(lead) == 1:
+        return f"{lead[0]} stock"
+    take = 3 if lead[1].lower() in _JOINING and len(lead) > 2 else 2
+    return '"' + " ".join(lead[:take]) + '"'
+
+
+def _search_news(query: str) -> list[dict]:
+    """DuckDuckGo's news results for a query from the last day: the page
+    gives the token its results address wants, then the results are read."""
+    page, _ = _get("https://duckduckgo.com/?" + urlencode({"q": query, "iar": "news", "ia": "news"}), "text/html")
+    m = re.search(r"""vqd=["']?([\d-]+)""", page)
+    if not m:
+        raise ProviderError("the web search gave no token for its results")
+    text, _ = _get("https://duckduckgo.com/news.js?" + urlencode(
+        {"l": "us-en", "o": "json", "noamp": "1", "q": query, "vqd": m.group(1), "p": "-2", "df": "d"}),
+        "application/json")
+    try:
+        results = json.loads(text).get("results") or []
+    except (ValueError, AttributeError) as exc:
+        raise ProviderError("the web search answered something that is not its results") from exc
+    return [r for r in results if isinstance(r, dict)]
+
+
+def search_articles(results: list[dict], floor: float, limit: int, symbol: str) -> list[Article]:
+    """Search results as stories about `symbol`, newest first. Pure. Whether
+    a headline really names the company is judged where every symbol ask is
+    judged (ingest/news.py), not here."""
+    out: list[Article] = []
+    for r in results:
+        try:
+            at = float(r.get("date") or 0)
+        except (TypeError, ValueError):
+            continue
+        title, url = _plain(str(r.get("title") or "")), str(r.get("url") or "").strip()
+        if at < floor or not title or not url.startswith("http"):
+            continue
+        out.append(Article(id="websearch-" + hashlib.sha1(url.encode()).hexdigest()[:16], title=title, url=url,
+                           published_at=_iso(at), symbols=[symbol],
+                           summary=_plain(str(r.get("excerpt") or ""))[:4000],
+                           source=str(r.get("source") or "web search")))
+    out.sort(key=lambda a: a.published_at, reverse=True)
+    return out[:limit]
+
+
+class WebSearchNews:
+    """A news search for the company by name. Wide and slow, so it is asked
+    last and only for a symbol the faster sources left with nothing recent."""
+
+    name = "websearch"
+    official = False
+    capabilities: tuple[str, ...] = ("summaries",)
+    READS_SYMBOL = True
+    PAGES_BACK = False
+    READS_CRYPTO = False
+    MARKET_WIDE = False
+    WATCH_EVERY_S = 1800.0
+    #: Read by ingest/news.py and ingest/news_watch.py: only when the other
+    #: sources left the symbol with no story from the last day.
+    LAST_RESORT = True
+
+    def __init__(self, *, api_key: str | None = None, api_secret: str | None = None) -> None:
+        pass
+
+    def fetch(self, since: datetime, limit: int = 200, until: datetime | None = None,
+              symbols: list[str] | None = None) -> list[Article]:
+        if not symbols:
+            return []
+        floor = _epoch(since)
+        out: list[Article] = []
+        for raw in symbols:
+            sym = str(raw or "").strip().upper()
+            phrase = search_phrase(sym) if sym else None
+            if not phrase:
+                continue
+            out.extend(search_articles(_search_news(phrase), floor, limit, sym))
+        return out[:limit]
+
+
+register("news", TradingViewNews.name, TradingViewNews)
+register("news", FinvizNews.name, FinvizNews)
+register("news", WebSearchNews.name, WebSearchNews)
+
+#: Every scraped NEWS source, by the name the registry knows it by. The
+#: Account page reads it to offer a button where a keyed feed has a field.
+SCRAPED_NEWS: dict[str, type] = {TradingViewNews.name: TradingViewNews,
+                                 FinvizNews.name: FinvizNews,
+                                 WebSearchNews.name: WebSearchNews}
+
+#: The switch that is not a feed: reading the linked page when a story is
+#: opened (ingest/pagereader.py). Kept with the feeds' switches because it is
+#: the same kind of consent, and the same place to give it.
+PAGE_READER = "pagereader"
+
+#: What the Account page lists, in this order: the name, what it is called,
+#: and what the reader is switching on.
+SWITCHES: tuple[tuple[str, str, str], ...] = (
+    ("tradingview", "TradingView headlines",
+     "Reuters, Dow Jones, Benzinga and the press wires, market-wide and for your watch list. "
+     "Up to ten minutes behind: their own cache is left alone."),
+    ("finviz", "Finviz headlines",
+     "The freshest list for one company at a time, with the publishers' own links: your board, "
+     "the day's gainers, losers and most active, and halted stocks."),
+    ("websearch", "Web search by company name",
+     "A news search (DuckDuckGo), asked only when the two above have nothing from the last day "
+     "for a symbol. Wide, and hours behind."),
+    (PAGE_READER, "Read the linked page",
+     "When you open a story that arrived as a headline alone, its page is fetched once and the "
+     "article text kept with the story."),
+)
+
+
+def is_switch(name: str | None) -> bool:
+    """True for a scraped news source or the page reader."""
+    return bool(name) and (name in SCRAPED_NEWS or name == PAGE_READER)
+
+
+__all__ = ["FinvizNews", "PAGE_READER", "SCRAPED_NEWS", "SWITCHES", "TradingViewNews", "WebSearchNews",
+           "cache_rest_s", "finviz_rows", "is_switch", "search_articles", "search_phrase", "tv_articles",
+           "tv_tickers"]

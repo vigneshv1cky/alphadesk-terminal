@@ -68,12 +68,12 @@ def _sectors() -> list[dict]:
 
 def _news(top: int, since_iso: str) -> dict:
     from alphadesk.identity import request_user
-    from alphadesk.ingest.news import news_owner
+    from alphadesk.ingest.news import feed_rows, news_owner
     from alphadesk.ledger import store
     from alphadesk.providers.base import NeedsKey
 
     uid = request_user()
-    if not uid or not store.get_user_keys(uid, "news"):
+    if not uid or not feed_rows(uid):
         raise NeedsKey("news", [], signed_in=bool(uid))
     articles = store.recent_articles(since_iso, limit=2000, owner=news_owner(uid), body=False)
     counts: Counter[str] = Counter()

@@ -9,6 +9,7 @@ import { on, api, type NewsArticle } from "@/lib/api"
 import { useBoardSymbols } from "@/lib/boardSymbols"
 import { boardStories, markSeen, readSeen } from "@/lib/newsSeen"
 import { useNews } from "@/lib/queries"
+import { vendorLabel } from "@/lib/vendors"
 import { storyKind, KIND_LABEL, type StoryKind } from "@/lib/newsKind"
 import { Btn, Empty, fieldCls, Widget, btnCls } from "@/components/terminal"
 import { newsTime } from "@/lib/newsClock"
@@ -401,7 +402,7 @@ export default function NewsPage() {
                   title="Which of your feeds delivered the story — the connection it came down, not who wrote it"
                   className="h-[28px] border border-border bg-panel px-1.5 text-caption text-foreground">
             <option value="">All feeds</option>
-            {feeds.map(f => <option key={f} value={f}>{f}</option>)}
+            {feeds.map(f => <option key={f} value={f}>{vendorLabel(f) ?? f}</option>)}
           </select>
         )}
         {/* The publisher's own channel, so the reader can see what a story is

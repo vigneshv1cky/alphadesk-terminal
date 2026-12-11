@@ -3,8 +3,9 @@
  * SEC EDGAR is the keyless public source. */
 export const VENDOR_LABELS: Record<string, string> = {
   alpaca: "Alpaca", finnhub: "Finnhub", polygon: "Polygon", alphavantage: "Alpha Vantage",
-  fmp: "Financial Modeling Prep", "sec-edgar": "SEC EDGAR", edgar: "SEC EDGAR",
+  fmp: "Financial Modeling Prep", eodhd: "EODHD", "sec-edgar": "SEC EDGAR", edgar: "SEC EDGAR",
   treasury: "US Treasury", benzinga: "Benzinga", marketaux: "Marketaux",
+  tradingview: "TradingView", finviz: "Finviz", websearch: "Web search", pagereader: "Linked page",
 }
 
 /** "via Alpaca and Polygon" — the reader's feeds that delivered a story. */

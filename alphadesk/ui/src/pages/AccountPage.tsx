@@ -8,6 +8,7 @@ import { Dialog, Empty, fieldCls, Table, TD, TH, THead, TR, Widget, btnCls } fro
 import { KeysExportDialog } from "@/components/KeysExportDialog"
 import { BTN, BTN_DANGER, BTN_PRIMARY, Caption, Heading, Pill, ROOMY, Row } from "@/components/accountParts"
 import { connectionGroups } from "@/lib/agentConnections"
+import { vendorLabel as knownVendorLabel } from "@/lib/vendors"
 
 /** The signed-in user's own page, in the Masthead direction (picked from
  * the design canvas, 2026-09-02): identity as a full-width band — avatar,
@@ -65,7 +66,7 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
   const { data } = useUserKeys()
   const vendors = useQuery({ queryKey: ["data-vendors"], queryFn: ({ signal }) => on(signal).dataVendors(), staleTime: 30_000 })
   const vendorList = vendors.data?.vendors ?? []
-  const vendorLabel = (name: string) => vendorList.find(v => v.name === name)?.label ?? name
+  const vendorLabel = (name: string) => vendorList.find(v => v.name === name)?.label ?? knownVendorLabel(name) ?? name
   const [editing, setEditing] = useState<Seam | null>(null)
   const [provider, setProvider] = useState("")
   const [apiKey, setApiKey] = useState("")
@@ -80,7 +81,14 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
     && !["localhost", "127.0.0.1"].includes(window.location.hostname)
   const stored = (seam: Seam, prov?: string) => (data?.keys ?? []).find(k => k.seam === seam && (!prov || k.provider === prov))
   // News keys ACCUMULATE — one row per provider, each feed its own key.
-  const newsRows = (data?.keys ?? []).filter(k => k.seam === "news")
+  // Keyless scraped news switches live in their own section below, not here.
+  const newsSources = data?.news_sources ?? []
+  const scrapedNewsNames = new Set(newsSources.map(s => s.provider))
+  const keyedNewsProviders = newsProviders.filter(p => !scrapedNewsNames.has(p))
+  const newsRows = (data?.keys ?? []).filter(k => k.seam === "news" && !k.scraped && !scrapedNewsNames.has(k.provider))
+  const scrapedNewsOn = newsSources.filter(s => s.on).length
+  const scrapedNewsFeedsOn = newsSources.filter(s => s.on && s.feed).length
+  const newsWatching = data?.news_watching ?? 0
   const done = () => {
     setEditing(null); setApiKey(""); setApiSecret(""); setBaseUrl(""); setModel(""); setError(null)
     // A connected or removed vendor changes what every panel can show, so
@@ -91,7 +99,7 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
     setEditing(seam)
     setProvider(preset ?? (seam === "prices" ? vendorList[0]?.name ?? "alpaca"
                 : seam === "transcripts" ? transcriptProviders[0] ?? "finnhub"
-                : newsProviders[0] ?? "polygon"))
+                : keyedNewsProviders[0] ?? "polygon"))
     setApiKey(""); setApiSecret(""); setBaseUrl(""); setModel(""); setError(null)
   }
 
@@ -488,7 +496,11 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                 {!newsRows.length && !orphanFeeds.length && (
                   <TR>
                     <TD className="font-bold">News</TD>
-                    <TD className="text-muted-foreground" colSpan={3}>none — news needs your feed key</TD>
+                    <TD className="text-muted-foreground" colSpan={3}>
+                      {scrapedNewsFeedsOn > 0
+                        ? "no keyed feed — using your switched-on sources below"
+                        : "none — add a feed key or switch on a source below"}
+                    </TD>
                     <TD align="right"><button type="button" onClick={() => open("news")} className={BTN_PRIMARY}>Add key</button></TD>
                   </TR>
                 )}
@@ -539,6 +551,63 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
         )}
       </Widget>
 
+      {/* NEWS WITHOUT A KEY (2026-12-11, providers/webnews.py): TradingView,
+          Finviz, company-name web search, and reading a linked page on open.
+          Each stays off until switched on, follows the same check/switch
+          pattern as Sources without a key above, and never mixes into the
+          keyed feeds table. */}
+      {newsSources.length > 0 && (
+        <Widget span={12} title={<Heading>News without a key</Heading>} bodyClassName="@container"
+                subtitle={scrapedNewsFeedsOn > 0 && newsWatching > 0
+                  ? `public pages this server reads · watching ${newsWatching} symbol${newsWatching === 1 ? "" : "s"} (board, movers, halts)`
+                  : "public pages this server reads — off until switched on"}
+                actions={<Pill tone={scrapedNewsOn ? "warn" : "muted"}>{scrapedNewsOn} of {newsSources.length} on</Pill>}>
+          {blocked ?? (
+            <>
+              {newsSources.map(s => (
+                <Row key={s.provider} label={s.label} actions={s.on
+                  ? <>
+                      {s.feed && (
+                        <button type="button" onClick={() => void runCheck(s.provider)}
+                                disabled={checking === s.provider} className={BTN}
+                                title="Read the site now and report what came back">
+                          {checking === s.provider ? "Checking" : "Check"}
+                        </button>
+                      )}
+                      <button type="button" onClick={() => void remove("news", s.provider)} className={BTN_DANGER}>Switch off</button>
+                    </>
+                  : <button type="button" onClick={() => void enable(s.provider)} className={BTN_PRIMARY}>Switch on</button>}>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {s.on ? <Pill tone="warn">Scraped</Pill> : <Pill tone="muted">Off</Pill>}
+                    {s.on && s.feed && s.stories_24h != null && (
+                      <Pill tone="info">{s.stories_24h.toLocaleString()} stories · 24h</Pill>
+                    )}
+                    {s.on && s.every_minutes && (
+                      <Pill tone="muted">Every {s.every_minutes} min</Pill>
+                    )}
+                    {checks[s.provider] && (
+                      <Pill tone={checks[s.provider]!.ok ? "info" : "warn"}>
+                        {checks[s.provider]!.ok ? `Answered · ${checks[s.provider]!.rows} rows` : "Not answering"}
+                      </Pill>
+                    )}
+                  </span>
+                  {(checks[s.provider]?.reason || (s.on && s.problem)) && (
+                    <span className="mt-1 block text-caption text-warn">
+                      {checks[s.provider]?.reason ?? s.problem}
+                    </span>
+                  )}
+                  <span className="mt-1 block text-caption text-muted-foreground">{s.note}</span>
+                </Row>
+              ))}
+              <Caption>
+                Read rather than licensed. Every source stays off until switched on, identifies
+                itself plainly, and marks its stories as scraped.
+              </Caption>
+            </>
+          )}
+        </Widget>
+      )}
+
       {editing && (
         <Dialog
           title={editing === "prices"
@@ -556,7 +625,7 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                     className={`${fieldCls} w-full`}>
               {(editing === "prices" ? vendorList.map(v => v.name)
                 : editing === "transcripts" ? transcriptProviders
-                : newsProviders)
+                : keyedNewsProviders)
                 .map(p => <option key={p} value={p}>{editing === "prices" ? vendorLabel(p) : p}</option>)}
             </select>
           </label>
@@ -620,7 +689,7 @@ function StatStrip({ open }: { open: boolean }) {
   const connected = keyed.filter(v => rows.some(k => k.seam === "prices" && k.provider === v.name)).length
   const scraped = vendorList.filter(v => v.official === false)
     .filter(v => rows.some(k => k.seam === "prices" && k.provider === v.name)).length
-  const feeds = rows.filter(k => k.seam === "news")
+  const feeds = rows.filter(k => k.seam === "news" && k.provider !== "pagereader")
   const stories = feeds.reduce((n, k) => n + (k.stories_24h ?? 0), 0)
   const apps = connectionGroups(connections.data?.connections ?? []).length
   const live = tokens.data?.tokens.length ?? 0

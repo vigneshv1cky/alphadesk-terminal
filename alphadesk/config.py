@@ -434,6 +434,7 @@ def register_equity_listing(listing) -> int:
     _load_names()
     if _names is None or not listing:
         return 0
+    _keep_broker_listing(listing)
     update: dict[str, dict] = {}
     for sym, (name, exchange) in listing.items():
         key = str(sym).upper().replace(".", "-")
@@ -445,6 +446,75 @@ def register_equity_listing(listing) -> int:
     if update:
         _publish_names(update, [])
     return len(update)
+
+
+# WHAT THE BROKER CALLS A SYMBOL, KEPT BESIDE THE SEC'S NAME (2026-12-11).
+# The SEC's ticker file wins in the symbol list, and it lags a rename: on
+# that day it still called AGXI "Athena Technology Acquisition Corp. II", the
+# blank-cheque company that had become Ace Green Holdings, while the broker
+# listed "Ace Green Holdings, Inc. Common Stock". Every story about the day's
+# move said Ace Green, so a rule looking for "Athena" in the headline dropped
+# all of them, and a search for the old name found a different company. The
+# broker's word is also the exact exchange: the SEC's file writes NYSE, NYSE
+# American and NYSE Arca all as "NYSE".
+_broker_listing: dict[str, tuple[str, str | None]] = {}
+
+#: Where a broker's name stops being the company's and starts describing the
+#: security: "Johnson Outdoors Inc. Class A Common Stock".
+_SECURITY_TAIL = re.compile(
+    r"\s+(?:class\s+[a-z]\b|series\s+[a-z]\b|common\s+(?:stock|shares?)|ordinary\s+shares?"
+    r"|american\s+depositary|depositary\s+(?:shares?|receipts?)|capital\s+stock|units?\b|warrants?\b"
+    r"|rights?\b|shares\s+of\b).*$", re.I)
+
+
+def _keep_broker_listing(listing) -> None:
+    """Remember each listed symbol's name (without the words describing the
+    security) and exchange. Swapped in whole, never edited in place."""
+    global _broker_listing
+    fresh: dict[str, tuple[str, str | None]] = {}
+    for sym, pair in listing.items():
+        try:
+            name, exchange = pair
+        except (TypeError, ValueError):
+            continue
+        key = str(sym).upper().replace(".", "-")
+        plain = _SECURITY_TAIL.sub("", str(name or "")).strip(" ,")
+        if key and plain:
+            fresh[key] = (plain, str(exchange).upper() if exchange else None)
+    if fresh:
+        _broker_listing = fresh
+
+
+def company_names(symbol: str) -> list[str]:
+    """Every name a company goes by here: the SEC's first, then the one the
+    reader's broker lists it under where that is a different name (a renamed
+    company). Empty for a symbol neither knows."""
+    out: list[str] = []
+    sec = company_name(symbol)
+    if sec:
+        out.append(sec)
+    listed = _broker_listing.get(_sec_key(symbol))
+    if listed and not any(_same_name(listed[0], n) for n in out):
+        out.append(listed[0])
+    return out
+
+
+def _same_name(a: str, b: str) -> bool:
+    """Two spellings of one name: the same two leading words."""
+    lead = lambda n: re.sub(r"[^a-z0-9 ]", " ", n.lower()).split()[:2]  # noqa: E731
+    return lead(a) == lead(b)
+
+
+def listing_venue(symbol: str) -> str | None:
+    """The exchange a symbol is listed on, in capitals: the broker's word
+    where there is one ("NASDAQ", "NYSE", "ARCA", "AMEX", "BATS", "OTC"), else
+    the SEC's ("NASDAQ", "NYSE", "CBOE", "OTC"), else None."""
+    listed = _broker_listing.get(_sec_key(symbol))
+    if listed and listed[1]:
+        return listed[1]
+    _load_names()
+    exchange = ((_names or {}).get(_sec_key(symbol)) or {}).get("exchange")
+    return str(exchange).upper() if exchange and exchange != "Crypto" else None
 
 
 def _sec_key(symbol: str) -> str:
