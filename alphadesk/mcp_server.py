@@ -628,7 +628,8 @@ def symbol_news(symbol: str, limit: int = 10, before: str = "") -> dict:
         raise ValueError("a symbol is required")
     uid = request_user()
     from alphadesk.config import symbol_meta
-    if not uid or not store.get_user_keys(uid, "news"):
+    from alphadesk.ingest.news import feed_rows
+    if not uid or not feed_rows(uid):
         raise NeedsKey("news", [], signed_in=bool(uid))
     size = max(1, min(int(limit), 50))
     rows = store.articles_for_symbol(news_owner(uid), sym, (before or "").strip() or None, size + 1, body=False)
@@ -704,7 +705,7 @@ def news_search(query: str, limit: int = 10, before: str = "") -> dict:
     as `before` for older matches, until it is null.
     """
     from alphadesk.identity import request_user
-    from alphadesk.ingest.news import news_owner
+    from alphadesk.ingest.news import feed_rows, news_owner
     from alphadesk.ledger import store
     from alphadesk.providers.base import NeedsKey
 
@@ -712,7 +713,7 @@ def news_search(query: str, limit: int = 10, before: str = "") -> dict:
     if not q:
         raise ValueError("a query is required — a word from the headline, or a ticker")
     uid = request_user()
-    if not uid or not store.get_user_keys(uid, "news"):
+    if not uid or not feed_rows(uid):
         raise NeedsKey("news", [], signed_in=bool(uid))
     size = max(1, min(int(limit), 50))
     edge = (before or "").strip() or "9999-12-31T00:00:00+00:00"
@@ -959,21 +960,22 @@ def news_story(article_id: str, page: int = 1) -> dict:
 
     `source` names the PUBLISHER (the feed's own name where it stated none);
     `feeds` lists WHICH OF THE READER'S FEEDS DELIVERED the story, both
-    where two carried it."""
+    where two carried it. When the reader switched on linked-page reading, a
+    story with no feed text is extracted once from its URL (`body_from: "page"`)."""
     from alphadesk.identity import request_user
     from alphadesk.ingest.news import full_story
     from alphadesk.providers.base import NeedsKey
     uid = request_user()
     if not uid:
         raise NeedsKey("news", [], signed_in=False)
-    story = full_story(uid, (article_id or "").strip()[:120])
+    story = full_story(uid, (article_id or "").strip()[:400])
     if story is None:
         raise ValueError("no such story in this reader's feed — get article_id from symbol_news")
     text = strip_markup(story.get("body") or "")
     pages = max(1, -(-len(text) // _STORY_PAGE_CHARS)) if text else 1
     n = max(1, min(int(page), pages))
     start = (n - 1) * _STORY_PAGE_CHARS
-    return {
+    out = {
         "article_id": story.get("article_id"), "title": story.get("title"),
         "url": story.get("url"), "source": story.get("source"),
         "feeds": story.get("feeds") or [], "kind": newskind.of_article(story),
@@ -983,6 +985,9 @@ def news_story(article_id: str, page: int = 1) -> dict:
         "text": text[start:start + _STORY_PAGE_CHARS],
         "full_text": bool(text),
     }
+    if story.get("body_from"):
+        out["body_from"] = story["body_from"]
+    return out
 
 
 def strip_markup(body: str) -> str:
@@ -1229,7 +1234,8 @@ def what_moved(symbol: str, days: int = 90, min_move_pct: float = 10.0) -> dict:
     since = (date.today() - timedelta(days=days)).isoformat()
     uid = request_user()
     articles, notes = [], []
-    if uid and store.get_user_keys(uid, "news"):
+    from alphadesk.ingest.news import feed_rows
+    if uid and feed_rows(uid):
         stored = store.articles_for_symbol(news_owner(uid), sym, None, 500, body=False)
         st_.mark("stored stories")
         for a in stored:
@@ -1528,7 +1534,8 @@ def movers_in_context(direction: str = "gainers", category: str = "stocks", top:
               "to": until.isoformat(timespec="minutes") if until else now.isoformat(timespec="minutes")}
     uid = request_user()
     owner = news_owner(uid) if uid else None
-    has_news = bool(uid and store.get_user_keys(uid, "news"))
+    from alphadesk.ingest.news import feed_rows
+    has_news = bool(uid and feed_rows(uid))
     if not has_news:
         unavailable["news"] = "no news feed is connected"
     router = get_prices()
@@ -1816,7 +1823,7 @@ def movers_in_context(direction: str = "gainers", category: str = "stocks", top:
         out.append(row)
     return {"data_freshness": _data_freshness(), "direction": want, "category": cat, "session": day.isoformat(),
             "news_since": since.isoformat(timespec="minutes"), "window": window,
-            "news_window": news_window if uid and store.get_user_keys(uid, "news") else None,
+            "news_window": news_window if uid and feed_rows(uid) else None,
             "count": len(out), "rows": out, "coverage": focus.coverage(ladders),
             "not_covered": list(focus.NOT_COVERED), "unavailable": unavailable}
 
@@ -1852,11 +1859,11 @@ def news_scan(hours: int = 18, kinds: str = "", min_stories: int = 1, limit: int
     from alphadesk.app import dashboard
     from alphadesk.desk import focus
     from alphadesk.identity import request_user
-    from alphadesk.ingest.news import news_owner
+    from alphadesk.ingest.news import feed_rows, news_owner
     from alphadesk.ledger import store
     from alphadesk.providers.base import NeedsKey
     uid = request_user()
-    if not uid or not store.get_user_keys(uid, "news"):
+    if not uid or not feed_rows(uid):
         raise NeedsKey("news", [], signed_in=bool(uid))
     span = max(1, min(int(hours), 168))
     since = (datetime.now(timezone.utc) - timedelta(hours=span)).isoformat()
@@ -2062,7 +2069,8 @@ def related_assets(symbol: str) -> dict:
             sources.append({"source": row["accession"], "text": text})
             read.append({"accession": row["accession"], "form": row["form"], "filed": row.get("filing_date")})
     uid = request_user()
-    if uid and store.get_user_keys(uid, "news"):
+    from alphadesk.ingest.news import feed_rows
+    if uid and feed_rows(uid):
         for a in store.articles_for_symbol(news_owner(uid), sym, None, 15, body=False):
             sources.append({"source": f"story:{a['article_id']}", "text": f"{a.get('title') or ''}. {a.get('summary') or ''}"})
         read.append({"stories": sum(1 for s in sources if s["source"].startswith("story:"))})
@@ -2726,8 +2734,10 @@ def data_sources() -> dict:
     from alphadesk.ledger import store
     from alphadesk.providers import catalogue, registry
     from alphadesk.providers.scraped import SCRAPED_SOURCES
+    from alphadesk.providers.webnews import SCRAPED_NEWS, SWITCHES
     uid = registry._request_uid()
     connected = sorted({r["provider"] for r in store.get_user_keys(uid, "prices")}) if uid else []
+    news_connected = {r["provider"] for r in store.get_user_keys(uid, "news")} if uid else set()
     serves: dict[str, list[str]] = {}
     for surface in catalogue.SURFACES.values():
         for name, _tier in surface.vendors:
@@ -2739,7 +2749,13 @@ def data_sources() -> dict:
              "serves": serves.get(v.name, []) or (["whatever no keyed vendor carried"]
                                                   if not v.official else [])}
             for v in catalogue.VENDORS.values()]
-    return {"data_freshness": _data_freshness(), "sources": rows, "scraped": sorted(SCRAPED_SOURCES),
+    for name, label, _note in SWITCHES:
+        if name in SCRAPED_NEWS:
+            rows.append({"name": name, "label": label, "official": False,
+                         "connected": name in news_connected,
+                         "serves": ["news headlines (scraped)"]})
+    return {"data_freshness": _data_freshness(), "sources": rows,
+            "scraped": sorted(set(SCRAPED_SOURCES) | set(SCRAPED_NEWS)),
             "connected": connected}
 
 

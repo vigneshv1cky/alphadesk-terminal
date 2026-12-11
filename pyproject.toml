@@ -38,6 +38,7 @@ dependencies = [
     "pandas>=2.0.0",                # indicator math in ingest/prices.build_series_payload
     "polygon-api-client>=1.13.0",   # ingest/news.py's article source
     "beautifulsoup4>=4.12.0",       # ingest/edgar.py's filing text extraction
+    "trafilatura>=2.0",             # ingest/pagereader.py — plain-text article extraction (Apache-2.0, off until switched on)
     "fastapi",
     "uvicorn",
     "python-dotenv",

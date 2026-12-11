@@ -254,6 +254,29 @@ async def _serve() -> None:
                     log.warning("scrape cycle failed: %s", exc)
             await asyncio.sleep(60)
 
+    async def _news_watch_loop():
+        """The scraped news sources, asked about each reader's watch list
+        (2026-12-11, ingest/news_watch.py): the board, the day's movers and
+        the halts. Only for a reader who switched one on, a bounded number of
+        asks a pass, and stoppable with ALPHADESK_NEWS_WATCH=off. On its own
+        thread for the scrape loop's reason: it waits on other people's sites,
+        and background work never takes a thread a reader is waiting on."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        from alphadesk.ingest import news_watch
+        loop = asyncio.get_running_loop()
+        log = logging.getLogger("alphadesk.newswatch")
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="news-watch")
+        while True:
+            if news_watch.switched_on():
+                try:
+                    done = await loop.run_in_executor(pool, news_watch.cycle)
+                    if done:
+                        log.info("watch list stories stored: %s", done)
+                except Exception as exc:
+                    log.warning("watch pass failed: %s", exc)
+            await asyncio.sleep(60)
+
     # The web server is the FOREGROUND task and the ingest loops are
     # background tasks — not one gather over all three. Uvicorn installs the
     # SIGINT/SIGTERM handlers and its serve() returns once it has drained;
@@ -275,7 +298,8 @@ async def _serve() -> None:
     ingest_tasks = [asyncio.create_task(_edgar_releases_loop()),
                     asyncio.create_task(_news_loop()),
                     asyncio.create_task(_forecast_loop()),
-                    asyncio.create_task(_scrape_loop())]
+                    asyncio.create_task(_scrape_loop()),
+                    asyncio.create_task(_news_watch_loop())]
     try:
         await _web_server().serve()
     finally:

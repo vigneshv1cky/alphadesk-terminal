@@ -391,6 +391,14 @@ def crypto_batch(provider, since: datetime, owner: str) -> list[dict]:
         return []
 
 
+def feed_rows(user_id: str) -> list[dict]:
+    """The reader's news FEEDS: every row stored on the news seam except the
+    page reader's switch, which is kept beside them and fetches no feed
+    (providers/webnews.PAGE_READER)."""
+    from alphadesk.providers.webnews import PAGE_READER
+    return [r for r in store.get_user_keys(user_id, "news") if r["provider"] != PAGE_READER]
+
+
 def poll_user(user_id: str, since: datetime, limit: int | None = None) -> int:
     """One reader's feed cycle: their vaulted news key fetches and their rows
     are owned by them. Nothing is labelled or summarised — no model runs here
@@ -400,7 +408,7 @@ def poll_user(user_id: str, since: datetime, limit: int | None = None) -> int:
     Any failure is that reader's alone — logged, zero returned, the loop
     moves on to the next reader."""
     from alphadesk.config import NEWS_USER_LIMIT
-    rows = store.get_user_keys(user_id, "news")
+    rows = feed_rows(user_id)
     if not rows:
         return 0
     batches: list[list[dict]] = []
@@ -411,6 +419,8 @@ def poll_user(user_id: str, since: datetime, limit: int | None = None) -> int:
         except Exception as exc:
             log.warning("user %s %s news key cannot build its provider: %s",
                         user_id[:8], row["provider"], exc)
+            continue
+        if not getattr(provider, "MARKET_WIDE", True):
             continue
         batch, live = _memoized_user_fetch(user_id, row["provider"], provider,
                                            since, limit or NEWS_USER_LIMIT)
@@ -446,7 +456,9 @@ STREAM_TEXT_RETRY_S = 120.0
 
 def _refill_text(user_id: str, article_id: str) -> None:
     try:
-        story = full_story(user_id, article_id)
+        # Background stream retries ask Alpaca only, never a publisher's page:
+        # page reading runs only when someone opens that story.
+        story = full_story(user_id, article_id, read_page=False)
     except Exception as exc:
         log.debug("text refill for %s: %s", article_id, exc)
         return
@@ -549,7 +561,7 @@ def older_articles(user_id: str, before: str, limit: int = 100, query: str = "")
         return rows
     since = until - timedelta(days=OLDER_PAGE_DAYS)
     batches = []
-    for row in store.get_user_keys(user_id, "news"):
+    for row in feed_rows(user_id):
         try:
             provider = _user_news_provider(user_id, row["created_at"], row["provider"], row["config"])
         except Exception:
@@ -580,18 +592,52 @@ def _names_the_company(symbol: str, title: str) -> bool:
     ticker as a whole word, or a distinctive word of its SEC name. A headline
     that cannot be judged (empty) is kept: the ask was made for that symbol,
     and dropping it would be a guess in the other direction."""
-    from alphadesk.config import company_name
+    from alphadesk.config import company_names
     from alphadesk.ingest.related_funds import company_word
     t = (title or "").strip().lower()
     if not t:
         return True
     if re.search(rf"\b{re.escape(symbol.lower())}\b", t):
         return True
-    name = company_name(symbol)
-    if not name:
+    names = company_names(symbol)
+    if not names:
         return True          # a fund or a coin: nothing to judge it by
-    word = company_word(name)
-    return bool(word and word.lower() in t)
+    # EVERY NAME THE COMPANY GOES BY, AND ITS TWO LEADING WORDS (2026-12-11).
+    # Two kinds of real story were being dropped, both found on that day's
+    # movers. A renamed company: the SEC still listed AGXI as Athena
+    # Technology Acquisition Corp. II, so "Ace Green Holdings Stock Is
+    # Trending After Wild Week" named nobody; the broker's listing has the
+    # name it trades under. And a name whose first word is too short or too
+    # common to stand alone: YSX Tech gave no word at all, so "YSX Tech
+    # shares soar" was dropped on the day it rose 207%, and American Airlines
+    # was only ever found by its ticker. The pair of words is looked for
+    # together, so a roundup still has to name the company to be kept.
+    spoken = f" {' '.join(re.split(r'[^a-z0-9]+', t))} "
+    for name in names:
+        word = company_word(name)
+        if word and word.lower() in t:
+            return True
+        pair = name_pair(name)
+        if pair and f" {pair} " in spoken:
+            return True
+    return False
+
+
+def name_pair(name: str | None) -> str | None:
+    """The two leading words of a company's name as a headline writes them
+    ("ysx tech", "ace green", "american airlines"), or None where they would
+    not identify it: a name of one word, a fund's name (its first words are
+    its issuer), two words that are both everyday ones, or a pair too short
+    to mean anything ("at t"). Pure."""
+    from alphadesk.ingest.related_funds import _FUND_WORDS
+    from alphadesk.newsquery import _GENERIC, _NAME_TAIL, words
+    low = str(name or "").lower()
+    if any(re.search(rf"(?<![a-z]){w}(?![a-z])", low) for w in _FUND_WORDS):
+        return None
+    lead = words(_NAME_TAIL.sub("", str(name or "").upper()).strip(" .,-"))[:2]
+    if len(lead) < 2 or all(w in _GENERIC for w in lead) or sum(map(len, lead)) < 5:
+        return None
+    return " ".join(lead)
 
 
 # A symbol's own ask at the vendor, remembered so a panel that refreshes every
@@ -613,8 +659,19 @@ def symbol_articles(user_id: str, symbol: str, before: str | None, limit: int) -
     the stored page as it was."""
     owner = news_owner(user_id)
     rows = store.articles_for_symbol(owner, symbol, before, limit, body=False)
-    if len(rows) >= limit:
-        return rows
+    short = len(rows) < limit
+    # A BUSY NAME WITH SCRAPED SOURCES ON (2026-12-11): the store already has
+    # `limit` older stories from keyed feeds, so without this opening NVDA or
+    # AAPL would skip Finviz/TradingView until the watch loop's next pass.
+    # Keyed feeds stay untouched (still asked only when the store runs short).
+    keys = feed_rows(user_id)
+    if not short:
+        from alphadesk.providers.webnews import SCRAPED_NEWS
+        fast_scraped = [r for r in keys if r["provider"] in SCRAPED_NEWS
+                        and not getattr(SCRAPED_NEWS[r["provider"]], "LAST_RESORT", False)]
+        if before or not fast_scraped or not _nothing_recent(rows, hours=0.25):
+            return rows
+        keys = fast_scraped
     key = (user_id, symbol, before or "")
     now = time.monotonic()
     with _symbol_asked_lock:
@@ -628,8 +685,12 @@ def symbol_articles(user_id: str, symbol: str, before: str | None, limit: int) -
     except ValueError:
         return rows
     since = (until or datetime.now(timezone.utc)) - timedelta(days=SYMBOL_LOOKBACK_DAYS)
-    keys = store.get_user_keys(user_id, "news")
     batches = []
+    # A LAST-RESORT SOURCE WAITS ITS TURN (2026-12-11, providers/webnews.py):
+    # the web search is hours behind and is asked only when the other feeds
+    # left this symbol with nothing from the last day, so it is held back
+    # here and asked below.
+    held_back = []
     for row in keys:
         try:
             provider = _user_news_provider(user_id, row["created_at"], row["provider"], row["config"])
@@ -637,6 +698,9 @@ def symbol_articles(user_id: str, symbol: str, before: str | None, limit: int) -
             continue
         if not reads_symbol(provider):
             continue                                   # this feed cannot read one symbol
+        if getattr(provider, "LAST_RESORT", False):
+            held_back.append((row, provider))
+            continue
         try:
             got = provider.fetch(since, limit=limit, until=until, symbols=[symbol])
         except Exception as exc:
@@ -656,12 +720,44 @@ def symbol_articles(user_id: str, symbol: str, before: str | None, limit: int) -
             if symbol.upper() not in {str(t).upper() for t in d["tickers"] or []}:
                 d["tickers"] = [symbol.upper(), *(d["tickers"] or [])]
         batches.append(dicts)
-    if not batches:
+    if not batches and not held_back:
         log.info("%s news: no feed answered the symbol ask", symbol)
     merged = _save(_merge_feeds(batches), user_id, owner)
     if merged:
         rows = store.articles_for_symbol(owner, symbol, before, limit, body=False)
+    if held_back and not before and _nothing_recent(rows):
+        late = []
+        for row, provider in held_back:
+            try:
+                got = provider.fetch(since, limit=limit, symbols=[symbol])
+            except Exception as exc:
+                log.info("%s news from %s: %s", symbol, row["provider"], exc)
+                continue
+            log.info("%s news from %s: %d stories since %s", symbol, row["provider"], len(got),
+                     since.date().isoformat())
+            dicts = [d for d in _article_dicts(got, row["provider"])
+                     if _names_the_company(symbol, d.get("title") or "")]
+            for d in dicts:
+                if symbol.upper() not in {str(t).upper() for t in d["tickers"] or []}:
+                    d["tickers"] = [symbol.upper(), *(d["tickers"] or [])]
+            late.append(dicts)
+        if _save(_merge_feeds(late), user_id, owner):
+            rows = store.articles_for_symbol(owner, symbol, before, limit, body=False)
     return rows
+
+
+def _nothing_recent(rows: list[dict], hours: float = 24.0) -> bool:
+    """Whether a symbol's newest stored story is older than `hours`, or it
+    has none. Rows are newest first."""
+    if not rows:
+        return True
+    try:
+        newest = datetime.fromisoformat(str(rows[0].get("published_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if newest.tzinfo is None:
+        newest = newest.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - newest > timedelta(hours=hours)
 
 
 _REPAIR_VENDOR, _REPAIR_METHOD = "alphadesk", "ticker_repair_v1"
@@ -675,7 +771,7 @@ def repair_board_tickers(user_id: str, max_symbols: int = 3) -> int:
     over the poll cycles; a symbol done is remembered and never asked again.
     Returns the number of symbols asked."""
     board = store.get_board(user_id)
-    if not board or not board.get("symbols") or not store.get_user_keys(user_id, "news"):
+    if not board or not board.get("symbols") or not feed_rows(user_id):
         return 0
     owner = news_owner(user_id)
     done = 0
@@ -774,7 +870,7 @@ def resume_point(user_id: str, now: datetime) -> datetime | None:
     news keys' last-used stamps (kept in the store, so a restart does not
     forget it). None when no key was ever used."""
     stamps = []
-    for row in store.get_user_keys(user_id, "news"):
+    for row in feed_rows(user_id):
         raw = row.get("last_used_at")
         try:
             at = datetime.fromisoformat(str(raw).replace("Z", "+00:00")) if raw else None
@@ -803,7 +899,7 @@ def fill_gap(user_id: str, since: datetime, now: datetime | None = None) -> int:
     if not days:
         return 0
     stored = 0
-    for row in store.get_user_keys(user_id, "news"):
+    for row in feed_rows(user_id):
         try:
             stored += backfill_user(user_id, row["provider"], days=days)
         except Exception as exc:
@@ -833,13 +929,16 @@ def fill_window(user_id: str, start: datetime, end: datetime) -> int:
     storing what comes back. Returns the stories stored. Never raises."""
     stored = 0
     days = max(1.0, (end - start).total_seconds() / 86400)
-    for row in store.get_user_keys(user_id, "news"):
+    for row in feed_rows(user_id):
         try:
             provider = _user_news_provider(user_id, row["created_at"], row["provider"], row["config"])
         except Exception as exc:
             log.info("past gap %s for %s: %s", row["provider"], user_id[:8], exc)
             continue
-        if "until" not in inspect.signature(provider.fetch).parameters:
+        # What the feed DECLARES, not what its signature accepts (2026-12-11):
+        # a feed that takes `until` and cannot walk backwards with it was
+        # asked for the whole window and answered with today's stories.
+        if not pages_back(provider):
             continue
         cursor = end
         for _page in range(int(BACKFILL_PAGES_PER_DAY * math.ceil(days))):
@@ -879,29 +978,67 @@ def fill_past_gaps(user_id: str) -> int:
     return stored
 
 
-def full_story(user_id: str, article_id: str) -> Optional[dict]:
+def full_story(user_id: str, article_id: str, *, read_page: bool = True) -> Optional[dict]:
     """The reader's stored story with its text. A story stored without it
     (before the feed was asked for text, 2026-09-15) is fetched again from
-    the reader's Alpaca news key once, and the text stored; other feeds do
-    not deliver text, so their stories come back as stored. None when the
-    reader has no such story."""
+    the reader's Alpaca news key once, and the text stored; when no feed text
+    is available and the reader switched on linked-page reading, the article
+    is extracted once from its URL when opened (`read_page=True`). None when
+    the reader has no such story."""
     owner = news_owner(user_id)
     story = store.article(owner, article_id)
-    if story is None or story.get("body") or "alpaca" not in (story.get("feeds") or []):
+    if story is None or story.get("body"):
         return story
+    if "alpaca" not in (story.get("feeds") or []):
+        return _read_linked_page(user_id, owner, story) if read_page else story
     row = next((r for r in store.get_user_keys(user_id, "news") if r["provider"] == "alpaca"), None)
     if row is None or not story.get("tickers") or not story.get("published_at"):
-        return story
+        return _read_linked_page(user_id, owner, story) if read_page else story
     try:
         provider = _user_news_provider(user_id, row["created_at"], row["provider"], row["config"])
         from alphadesk.providers.news import alpaca_story_body
         again = alpaca_story_body(provider.key, provider.secret, article_id, story["tickers"][0], story["published_at"])
     except Exception as exc:
         log.info("full story %s: %s", article_id, exc)
-        return story
+        return _read_linked_page(user_id, owner, story) if read_page else story
     if again is None or not again.body:
-        return story
+        return _read_linked_page(user_id, owner, story) if read_page else story
     store.save_articles([{"id": article_id, "title": story["title"], "url": story["url"],
                           "published_at": story["published_at"], "tickers": story["tickers"],
                           "body": again.body, "feeds": ["alpaca"]}], owner=owner)
     return {**story, "body": again.body}
+
+
+# A page that gave no text is not asked again for this long: the reader pane
+# re-reads a story while it is open, and a site that refused once refuses
+# every time.
+PAGE_RETRY_S = 3600.0
+_page_tried: dict[tuple[str, str], float] = {}
+
+
+def _read_linked_page(user_id: str, owner: str, story: dict) -> dict:
+    """A story that came with no text, read from its own page — ONLY where
+    the reader switched that on, and only now, because they opened it
+    (ingest/pagereader.py has the reasons and the guards). The text is kept
+    with the story; `body_from` says where it came from so the pane can say
+    so. Anything short of text leaves the story exactly as it was."""
+    from alphadesk.providers.webnews import PAGE_READER
+    url = str(story.get("url") or "")
+    if not url or not any(r["provider"] == PAGE_READER for r in store.get_user_keys(user_id, "news")):
+        return story
+    key = (owner, str(story.get("id") or story.get("article_id") or url))
+    now = time.monotonic()
+    with _symbol_asked_lock:
+        if now - _page_tried.get(key, float("-inf")) < PAGE_RETRY_S:
+            return story
+        _page_tried[key] = now
+        if len(_page_tried) > 5000:
+            _page_tried.clear()
+    from alphadesk.ingest import pagereader
+    text = pagereader.read(url)
+    if not text:
+        return story
+    store.save_articles([{"id": key[1], "title": story.get("title") or "", "url": url,
+                          "published_at": story.get("published_at") or "", "tickers": story.get("tickers") or [],
+                          "body": text, "feeds": story.get("feeds") or []}], owner=owner)
+    return {**story, "body": text, "body_from": "page"}

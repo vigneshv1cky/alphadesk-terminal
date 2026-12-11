@@ -1037,10 +1037,11 @@ export interface NewsArticle {
    * the pipeline carried them, and on feeds that don't. */
   image_url?: string | null
   author?: string | null
-  /** Full article text, plain (sanitized at ingest) — only from feeds
-   * licensed to deliver it. The reader renders it when present and falls
-   * back to the summary plus a link out when not. */
+  /** Full article text, plain (sanitized at ingest) — from a licensed feed,
+   * or read once from the linked page when the reader switched page reading on. */
   body?: string | null
+  /** "page" when the text was read from the story's own URL on open. */
+  body_from?: "page" | null
   /** The list carries no text: whether the story has it, fetched on open. */
   has_body?: boolean
   /** Which of the reader's feeds delivered it ("alpaca", "polygon") — empty
@@ -1406,6 +1407,21 @@ export interface UserKeyRow {
   delivery?: "stream" | "poll"
   /** Why this feed last failed (a rejected key, usually), or null when it is working. */
   problem?: string | null
+  /** True for a keyless scraped news source or the linked-page switch. */
+  scraped?: boolean
+}
+
+/** One keyless scraped news switch returned by /api/keys (2026-12-11). */
+export interface NewsSourceRow {
+  provider: string
+  label: string
+  note: string
+  on: boolean
+  /** False for the linked-page reader, which is not a feed. */
+  feed: boolean
+  stories_24h?: number | null
+  problem?: string | null
+  every_minutes?: number | null
 }
 
 /** A token a reader issued so their own agent can call AlphaDesk's tools. */
@@ -1490,6 +1506,10 @@ export const api = {
      * for — they age out at `news_keep_days`. Named so a publisher in the
      * news list is never unaccountable. */
     orphan_feeds?: { provider: string; stories: number }[]
+    /** Keyless scraped news sources and the linked-page switch (2026-12-11). */
+    news_sources?: NewsSourceRow[]
+    /** How many symbols the scraped watch list currently holds (board, movers, halts). */
+    news_watching?: number
     news_keep_days?: number
     news_poll_minutes?: number
   }>("/api/keys"),
@@ -1581,8 +1601,10 @@ export const api = {
   rail: (symbols: string[]) =>
     get<Rail>(`/api/rail${symbols.length ? `?symbols=${encodeURIComponent(symbols.join(","))}` : ""}`),
   news: () => get<{ articles: NewsArticle[] }>("/api/news"),
-  /** One story with its full text where the reader's feed delivers it. */
-  newsStory: (id: string) => get<NewsArticle>(`/api/news/${encodeURIComponent(id)}/story`),
+  /** One story with its full text where the reader's feed delivers it, or
+   * read from the linked page when switched on. Query form carries IDs that
+   * include slashes or colons (FMP URLs, TradingView IDs). */
+  newsStory: (id: string) => get<NewsArticle>(`/api/news/story?id=${encodeURIComponent(id)}`),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>

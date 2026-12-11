@@ -534,9 +534,9 @@ def api_news_related(q: str = "", limit: int = 60):
     from alphadesk import semantic
     from alphadesk.desk.screener import _since_iso
     from alphadesk.identity import request_user
-    from alphadesk.ingest.news import news_owner
+    from alphadesk.ingest.news import feed_rows, news_owner
     uid = request_user()
-    if not uid or not store.get_user_keys(uid, "news"):
+    if not uid or not feed_rows(uid):
         raise NeedsKey("news", [], signed_in=bool(uid))
     rows = semantic.related_articles(news_owner(uid), (q or "")[:200], since=_since_iso(),
                                      limit=max(1, min(int(limit), semantic.MAX_RELATED)))
@@ -558,11 +558,11 @@ def api_news(limit: int = 300, before: str | None = None, q: str | None = None, 
     from alphadesk.desk.screener import _since_iso
 
     from alphadesk.identity import request_user
-    from alphadesk.ingest.news import news_owner
+    from alphadesk.ingest.news import feed_rows, news_owner
 
     limit = max(1, min(int(limit), 500))
     uid = request_user()
-    if not uid or not store.get_user_keys(uid, "news"):
+    if not uid or not feed_rows(uid):
         # No server feed (2026-09-13): news is the user's own feed key.
         raise NeedsKey("news", [], signed_in=bool(uid))
     sym = "".join(c for c in (symbol or "").upper() if c.isalnum() or c in ".-")[:14]
@@ -1387,7 +1387,12 @@ def api_trading_halts(limit: int = 100):
     the catalogue carries it, so this answers 428 until a source that does is
     switched on — and names the reason when one that IS on could not be
     read."""
-    return _scraped_read("trading_halts", "trading_halts", "halts", limit=max(1, min(limit, 500)))
+    payload = _scraped_read("trading_halts", "trading_halts", "halts", limit=max(1, min(limit, 500)))
+    # A halted stock is the name a headline is most wanted for (news_watch).
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import news_watch
+    news_watch.note_halts(request_user(), payload.get("halts"))
+    return payload
 
 
 @app.get("/api/sectors")
@@ -1468,11 +1473,18 @@ def api_category_movers(category: str, top: int = 20,
         except KeyError:
             raise HTTPException(404, f"no such category: {category}")
     try:
-        return movers.category_movers(category, top=max(1, min(top, 50)),
-                                      min_price=min_price, min_turnover=min_turnover,
-                                      min_liquidity=min_liquidity, min_volatility=min_volatility)
+        payload = movers.category_movers(category, top=max(1, min(top, 50)),
+                                         min_price=min_price, min_turnover=min_turnover,
+                                         min_liquidity=min_liquidity, min_volatility=min_volatility)
     except KeyError:
         raise HTTPException(404, f"no such category: {category}")
+    # The gainers, losers and most active just handed to this reader are the
+    # names their scraped news sources are asked about (ingest/news_watch.py):
+    # noted from the reader's own request, never fetched by a loop.
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import news_watch
+    news_watch.note_movers(request_user(), payload)
+    return payload
 
 
 @app.get("/api/movers/{category}/sessions")
@@ -2038,12 +2050,13 @@ def api_keys_list(request: Request):
     keys = store.list_user_keys(user_id)
     # What each news feed actually delivered in the last day — a connected
     # feed that brings nothing into the window says so on the Account page.
+    from alphadesk.providers.webnews import PAGE_READER, SCRAPED_NEWS, SWITCHES, is_switch
     if any(k["seam"] == "news" for k in keys):
         from datetime import datetime, timedelta, timezone
         counts = store.feed_counts(user_id, (datetime.now(timezone.utc) - timedelta(days=1)).isoformat())
         from alphadesk.ingest.stream import STREAMING_NEWS
         for k in keys:
-            if k["seam"] == "news":
+            if k["seam"] == "news" and k["provider"] != PAGE_READER:
                 k["stories_24h"] = counts.get(k["provider"], 0)
                 # How its stories arrive: over a held socket in seconds, or on
                 # the poll. The page says so per feed (2026-09-18).
@@ -2069,7 +2082,27 @@ def api_keys_list(request: Request):
                 orphans.append({"provider": provider, "stories": n})
     except Exception as exc:                      # the page stands without it
         log.debug("orphan feed count: %s", exc)
-    return {"vault": vault.enabled(), "keys": keys, "orphan_feeds": orphans,
+    # THE NEWS SOURCES WITH NO KEY (2026-12-11, providers/webnews.py): each is
+    # listed with whether it is on, so the page offers a button where a keyed
+    # feed has a field. One that is on is also a row in `keys` (it is stored
+    # the way a key is) and is marked there, so the page draws it once.
+    from alphadesk.ingest import news_watch
+    on = {k["provider"]: k for k in keys if k["seam"] == "news" and is_switch(k["provider"])}
+    for k in on.values():
+        k["scraped"] = True
+    sources = []
+    for name, label, note in SWITCHES:
+        row = on.get(name)
+        cls = SCRAPED_NEWS.get(name)
+        sources.append({
+            "provider": name, "label": label, "note": note, "on": row is not None,
+            "feed": name != PAGE_READER,
+            "stories_24h": (row or {}).get("stories_24h") if name != PAGE_READER else None,
+            "problem": (row or {}).get("problem"),
+            "every_minutes": round(float(getattr(cls, "WATCH_EVERY_S", 0)) / 60) or None,
+        })
+    return {"vault": vault.enabled(), "keys": keys, "orphan_feeds": orphans, "news_sources": sources,
+            "news_watching": len(news_watch.watched(user_id, (store.get_board(user_id) or {}).get("symbols") or [])),
             "news_keep_days": None if NEWS_KEEP_DAYS >= 36500 else NEWS_KEEP_DAYS, "news_poll_minutes": NEWS_REFRESH_MINUTES}
 
 
@@ -2154,17 +2187,51 @@ def api_source_enable(name: str, request: Request):
     from alphadesk.ledger import vault
     from alphadesk.providers import registry
     from alphadesk.providers.scraped import SCRAPED_SOURCES
+    from alphadesk.providers.webnews import is_switch
     user_id = _key_user(request)
-    if name not in SCRAPED_SOURCES:
+    # A scraped NEWS source, or the page reader, is the same kind of row on
+    # the news seam (2026-12-11, providers/webnews.py): switched off the way a
+    # news key is removed.
+    seam = "news" if is_switch(name) else "prices"
+    if seam == "prices" and name not in SCRAPED_SOURCES:
         raise HTTPException(404, f"{name!r} is not a scraped source")
     if not vault.enabled():
         raise HTTPException(503, "the key vault is not enabled on this instance"
                                  " (ALPHADESK_VAULT_KEY is not set)")
-    store.set_user_key(user_id, "prices", name,
+    store.set_user_key(user_id, seam, name,
                        vault.encrypt({"api_key": "", "api_secret": "", "base_url": "", "model": ""}),
                        "")
     registry.forget_user_keys(user_id)
-    return {"ok": True, "seam": "prices", "provider": name, "official": False}
+    return {"ok": True, "seam": seam, "provider": name, "official": False}
+
+
+def _news_source_check(user_id: str, name: str) -> dict:
+    """One read of a scraped news source, now, with what happened said as
+    itself: refused, unreachable, answered with nothing, or a count. The
+    market-wide source is asked for the market; the one-company sources for a
+    company every one of them has heard of."""
+    from datetime import datetime, timedelta, timezone
+
+    from alphadesk.providers import registry
+    from alphadesk.providers.base import ProviderError
+    if not any(r["provider"] == name for r in store.get_user_keys(user_id, "news")):
+        raise HTTPException(409, f"the {name} source is switched off")
+    provider = registry.build("news", name)
+    since = datetime.now(timezone.utc) - timedelta(days=2)
+    started = time.monotonic()
+    try:
+        rows = provider.fetch(since, limit=5) or provider.fetch(since, limit=5, symbols=["AAPL"])
+    except ProviderError as exc:
+        return {"source": name, "ok": False, "reason": str(exc),
+                "took_ms": round((time.monotonic() - started) * 1000)}
+    except Exception as exc:                                 # never a 500 here
+        log.warning("source check %s: %s", name, exc)
+        return {"source": name, "ok": False, "reason": f"{type(exc).__name__}: {exc}",
+                "took_ms": round((time.monotonic() - started) * 1000)}
+    n = len(rows or [])
+    return {"source": name, "ok": n > 0, "rows": n,
+            "reason": None if n else "the site answered, but with nothing in it",
+            "took_ms": round((time.monotonic() - started) * 1000)}
 
 
 @app.post("/api/sources/{name}/check")
@@ -2184,7 +2251,10 @@ def api_source_check(name: str, request: Request):
     from alphadesk.providers import registry
     from alphadesk.providers.base import ProviderError
     from alphadesk.providers.scraped import SCRAPED_SOURCES
+    from alphadesk.providers.webnews import SCRAPED_NEWS
     user_id = _key_user(request)
+    if name in SCRAPED_NEWS:
+        return _news_source_check(user_id, name)
     if name not in SCRAPED_SOURCES:
         raise HTTPException(404, f"{name!r} is not a scraped source")
     if not any(r["provider"] == name for r in store.get_user_keys(user_id, "prices")):
@@ -2230,6 +2300,10 @@ def api_keys_set(seam: str, body: KeyIn, request: Request, background: Backgroun
         raise HTTPException(503, "the key vault is not enabled on this instance"
                                  " (ALPHADESK_VAULT_KEY is not set)")
     kind: registry.Kind = seam  # the seam names ARE the registry kinds
+    if seam == "news":
+        from alphadesk.providers.webnews import is_switch
+        if is_switch(body.provider):
+            raise HTTPException(422, f"{body.provider!r} needs no API key — switch it on from News without a key")
     if body.provider not in registry.available(kind)[kind]:
         raise HTTPException(422, f"{body.provider!r} is not a registered {kind} provider")
     api_key = body.api_key.strip()

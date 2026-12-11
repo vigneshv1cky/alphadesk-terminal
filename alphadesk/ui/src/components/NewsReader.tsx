@@ -1,6 +1,6 @@
 import { ArrowLeft } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
-import { useEarningsFind } from "@/lib/queries"
+import { useEarningsFind, useUserKeys } from "@/lib/queries"
 import { reportBehindStory, reportedLine } from "@/lib/storyReport"
 import { HeadlineTickers } from "@/components/HeadlineTickers"
 import { on, type NewsArticle } from "@/lib/api"
@@ -43,23 +43,35 @@ export function NewsReader({ article: listed, onBack }: {
   article: NewsArticle | null
   onBack?: () => void
 }) {
+  const { data: userKeys } = useUserKeys()
+  const pageReaderOn = Boolean(userKeys?.news_sources?.some(s => s.provider === "pagereader" && s.on))
   // A story stored before its feed was asked for the text (2026-09-15) is
   // fetched once with it when it opens; the server stores what it gets.
-  // The list carries no text, so a story with it (or an Alpaca story that
-  // may gain it) fetches it when it opens.
-  const wantsText = !!listed && !listed.body && (!!listed.has_body || (listed.feeds ?? []).includes("alpaca"))
+  // The list carries no text, so a story with it, an Alpaca story that may
+  // gain it, or any story with a link when the reader switched on linked-page
+  // reading (2026-12-11) fetches it when it opens.
+  const wantsText = !!listed && !listed.body && (
+    !!listed.has_body || (listed.feeds ?? []).includes("alpaca") || (pageReaderOn && !!listed.url)
+  )
   const story = useQuery({
-    queryKey: ["news", "story", listed?.article_id],
+    queryKey: ["news", "story", listed?.article_id, pageReaderOn ? "page" : "feed"],
     queryFn: ({ signal }) => on(signal).newsStory(listed!.article_id),
     enabled: wantsText,
     staleTime: Infinity,
     retry: false,
   })
-  const article = listed && story.data?.body ? { ...listed, body: story.data.body } : listed
+  const article = listed && story.data?.body
+    ? { ...listed, body: story.data.body, body_from: story.data.body_from }
+    : listed
   // Named plainly: the feed that carried this story does not license its
-  // text, so the summary is everything there is to show.
+  // text, so the summary is everything there is to show unless linked-page
+  // reading extracted it.
   const summaryOnly = !!article && !article.body
     && !(article.feeds ?? []).some(f => FULL_TEXT_FEEDS.includes(f))
+  const fromPage = !!article?.body && (
+    article.body_from === "page" || !(article.feeds ?? []).some(f => FULL_TEXT_FEEDS.includes(f))
+  )
+  const pageMissed = wantsText && pageReaderOn && !story.isFetching && !article?.body
   const carrier = (article?.feeds ?? []).map(f => vendorLabel(f) ?? f).join(" and ")
   // Only when the story is about ONE company: with several tickers there is
   // no single report the date would belong to.
@@ -122,13 +134,23 @@ export function NewsReader({ article: listed, onBack }: {
         ) : article.summary ? (
           <>
             <p className="mt-3 whitespace-pre-wrap text-body leading-[1.6]">{article.summary}</p>
-            {wantsText && story.isFetching && <p className="mt-2 text-caption text-muted-foreground">loading the full story…</p>}
-            {summaryOnly && !story.isFetching && (
+            {wantsText && story.isFetching && <p className="mt-2 text-caption text-muted-foreground">Reading the story</p>}
+            {pageMissed ? (
+              <p className="mt-2 text-caption text-muted-foreground">
+                The linked page could not be read — open the original link below.
+              </p>
+            ) : summaryOnly && !story.isFetching && (
               <p className="mt-2 text-caption text-muted-foreground">
                 {carrier ? `${carrier} sends` : "This feed sends"} a summary, not the article — the full text stays with the publisher.
               </p>
             )}
           </>
+        ) : wantsText && story.isFetching ? (
+          <p className="mt-3 text-body text-muted-foreground">Reading the story</p>
+        ) : pageMissed ? (
+          <p className="mt-3 text-body text-muted-foreground">
+            The linked page could not be read — open the original link below.
+          </p>
         ) : (
           <p className="mt-3 text-body text-muted-foreground">
             The feed carried no summary for this story{summaryOnly && carrier ? `; ${carrier} does not deliver article text` : ""}.
@@ -141,9 +163,11 @@ export function NewsReader({ article: listed, onBack }: {
             rel="noreferrer"
             className="text-caption font-semibold text-accent-700 hover:underline"
           >
-            {article.body
-              ? `From ${article.source || "the source"} — original ↗`
-              : `Read the full story on ${article.source || "the source"} ↗`}
+            {fromPage
+              ? `Read from ${article.source || "the linked page"} — original ↗`
+              : article.body
+                ? `From ${article.source || "the source"} — original ↗`
+                : `Read the full story on ${article.source || "the source"} ↗`}
           </a>
         </div>
       </div>
