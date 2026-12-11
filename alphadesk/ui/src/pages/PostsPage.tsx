@@ -64,8 +64,12 @@ export default function PostsPage() {
     // the account and the time on a line, the words in full-strength ink at
     // reading size, and the source as a quiet footer. Same tokens as every
     // other card (radius-lg, card surface, card shadow) — nothing new.
+    // THE WIDTH OF THE PAGE (2026-12-11, the owner: "make posts full width").
+    // The feed was a 760px column in the middle of the window, with the rest
+    // of the page standing empty either side of it; News and Filings, the two
+    // pages beside it in the rail, both run edge to edge.
     <div className="px-4 pb-8 pt-2">
-      <div className="mx-auto w-full max-w-[760px]">
+      <div className="w-full">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             <h1 className="text-emph font-bold tracking-tight">Posts</h1>

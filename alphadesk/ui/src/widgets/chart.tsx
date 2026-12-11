@@ -54,8 +54,25 @@ const CHART_CHROME = 42 + 42 + 25 + 4 + 1
  * and to `auto` alike: a chart that cannot have its minimum takes the
  * minimum anyway and the board scrolls, which is the honest failure.
  *
- * 260px is about what the standard tile always gave it. */
+ * 260px is about what the standard tile always gave it.
+ *
+ * AND THE TILE IS STILL ITS SIZE (2026-12-11, the owner, of the chart beside
+ * the news list: "sometimes the height of these 2 are uneven"). The floor
+ * used to be taken out of the TILE: a chart that could not have 260px inside
+ * its size simply stood taller than its size. On a window under 801px high
+ * the medium tile is 390px, which leaves a chart about 200px once its
+ * toolbar, readout and range row are paid for — so the chart stood 439px
+ * beside a 390px news list, and it came and went with whatever took 40px off
+ * the window (a browser bar is enough to cross that line). Two tiles given
+ * the same size are the same size: the plot now takes what its tile leaves,
+ * down to PLOT_FLOOR, and only under that does the tile grow. 260px is still
+ * what the price keeps for itself against indicator panes wherever the
+ * canvas can afford it. The cost, stated: on a short window a medium chart
+ * draws about 200px of plot where it drew 260; a larger size is one pick
+ * away in the board editor. */
 const MIN_PLOT = 260
+/** Under this a chart is not worth drawing, and the tile grows instead. */
+const PLOT_FLOOR = 160
 
 /** THE CANVAS FILLS WHAT IS ACTUALLY BELOW IT (2026-09-29, the owner: "like
  * increasing the height of the chart here", then "reduce the height just a
@@ -138,7 +155,11 @@ function useCanvasHeight(ref: React.RefObject<HTMLDivElement | null>, ready: boo
   // The whole tile the reader asked for, less its header, less what the plot
   // has to share the body with.
   const tile = TILE_PX[band][stepFor(step, 2)]
-  const target = Math.max(MIN_PLOT, tile - HEADER_BAND - CHART_CHROME)
+  // ON A PHONE THE 260px FLOOR STANDS, AND THE TILE GROWS FOR IT (2026-12-11).
+  // A phone's board is one column: there is no tile beside the chart to be
+  // uneven with, and a phone's medium tile would leave the plot about 130px.
+  const floor = band === "phone" ? MIN_PLOT : PLOT_FLOOR
+  const target = Math.max(floor, tile - HEADER_BAND - CHART_CHROME)
 
   const [h, setH] = useState(target)
   const now = useRef(h)
@@ -177,7 +198,7 @@ function useCanvasHeight(ref: React.RefObject<HTMLDivElement | null>, ready: boo
       const section = el.closest("[data-slot=widget]")
       if (!section) return
       const delta = Math.round(section.getBoundingClientRect().height) - tile
-      if (Math.abs(delta) > 2) setH(Math.max(MIN_PLOT, now.current - delta))
+      if (Math.abs(delta) > 2) setH(Math.max(floor, now.current - delta))
     }
     // WATCHED, because one pass is not enough: the canvas changes, the bands
     // around it reflow, and the new error is only visible on the layout after
@@ -187,7 +208,7 @@ function useCanvasHeight(ref: React.RefObject<HTMLDivElement | null>, ready: boo
     const ro = body ? new ResizeObserver(measure) : null
     if (body && ro) ro.observe(body)
     return () => { ro?.disconnect() }
-  }, [ref, tile, ready])
+  }, [ref, tile, ready, floor])
   return h
 }
 
@@ -214,7 +235,20 @@ export function MarketChart({ span = 6, symbol: symbolProp }: {
   // hook is told whether a chart is on screen yet — see its note.
   const [drawn, setDrawn] = useState(false)
   const priceHeight = useCanvasHeight(bodyRef, drawn)
-  const e = useChartEngine(symbol, { priceHeight })
+  // THE TILE GIVES THE CANVAS ITS HEIGHT AND THE ENGINE SHARES IT (2026-12-11).
+  // It used to give the height of the price area alone, and the canvas grew
+  // by every pane added: three oscillators made a 520px tile 1,000px tall
+  // beside its neighbours. The height is the whole canvas now — the price,
+  // the volume band and the panes together. Against the panes the price
+  // keeps 260px where the canvas can afford it and three fifths of the
+  // canvas where it cannot, so a pane is drawn inside the tile's size and the
+  // tile grows only when even the shortest panes do not fit.
+  // On a phone the height is still the price's own and the tile grows by each
+  // pane, as it always did there: one column, and the page scrolls.
+  const phone = useScreenBand() === "phone"
+  const e = useChartEngine(symbol, phone
+    ? { priceHeight }
+    : { totalHeight: priceHeight, priceFloor: Math.min(MIN_PLOT, Math.round(priceHeight * 0.6)) })
   const { data: caps } = useChartCapabilities()
   const { data, bars, err, isFetching, live, hovered, hoverAt } = e
   // Once a chart has been drawn it stays drawn: a refetch must not put the

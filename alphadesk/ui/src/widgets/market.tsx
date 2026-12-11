@@ -376,8 +376,17 @@ export function MoversTable({ rows, empty, changeHead = "1D", changeTip, linkabl
   // fill its place, and the minimum width loses its pixels.
   const liqPct = liquidity ? 0 : 18
   const share = (pct: number) => named ? `${Math.round(pct * base / 100)}px` : `${(pct * 100 / (100 - liqPct)).toFixed(2)}%`
+  // LIQUIDITY HAS ONE SHARE MORE THAN THE TABLE'S HUNDRED (2026-12-11). The
+  // regular weight went from 400 to 500 that day and an eight-character
+  // figure grew by two or three pixels: "$297.25M" needs 78px and the column
+  // was 75 (76 without a ranking column), so every dollar figure with three
+  // digits before the point was cut to an ellipsis. The share is paid for by
+  // the table's minimum width, not taken from a neighbour: a three-digit
+  // move and a four-digit volatility both need the columns they have.
+  const liqShare = options ? 15 : !rank ? 19 : 16
   const figures = (named ? base - Math.round((rank ? 18 : 22) * base / 100) + 80
     - Math.round((rank ? 20 : 22) * base / 100) + 84 : base) - Math.round(liqPct * base / 100)
+    + (liquidity && !options ? Math.round(base / 100) : 0)
   return (
     // Five columns need ~420px, six ~500px (~570px for options, the half-width tile at 1440); with a name column see below;
     // a narrower panel scrolls them
@@ -419,7 +428,7 @@ export function MoversTable({ rows, empty, changeHead = "1D", changeTip, linkabl
         )}
         {/* Spelled out: "Vol" reads as volume on every other grid. */}
         <TH align="right" width={share(!rank ? 19 : 16)} title={options ? "Implied volatility: the annualised move the option's price implies for the stock, from the chain snapshot" : volTip}>{options ? "Implied vol." : "Volatility"}</TH>
-        {liquidity && <TH align="right" width={share(!rank ? 18 : 15)} title={options ? "Premium traded today: contracts × price × 100"
+        {liquidity && <TH align="right" width={share(liqShare)} title={options ? "Premium traded today: contracts × price × 100"
           : liqTip}>{options ? "Premium" : "Liquidity"}</TH>}
       </THead>
       <tbody>

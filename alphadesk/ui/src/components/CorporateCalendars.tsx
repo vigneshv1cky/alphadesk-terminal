@@ -97,14 +97,16 @@ export function DividendCalendarPanel({ span = 12 }: { span?: number }) {
       {q.isPending ? <Empty>loading…</Empty>
         : q.isError ? <QueryFailure error={q.error}>the dividend calendar is unavailable right now</QueryFailure>
         : rows.length === 0 ? <Empty>no ex-dividend dates in this week</Empty> : (
-        <div className="overflow-x-auto"><div className="min-w-[800px]">
+        <div className="overflow-x-auto"><div className="min-w-[808px]">
         <Table>
           <THead>
             <TH className="w-[76px]" title="The ticker. Click a row to add it to the board">Symbol</TH>
             <TH title="The company name">Company</TH>
             <TH align="right" className="w-[80px]" title="Market capitalisation today, from your company data vendor. Each day lists the largest companies first">Mkt cap</TH>
             <TH align="right" className="w-[80px]" title="Cash per share for this payment">Amount</TH>
-            <TH align="right" className="w-[64px]" title="Annualised yield at the vendor's last price">Yield</TH>
+            {/* 72px since 2026-12-11: a special dividend annualises to three
+                digits ("457.14%" is 52px of figures), which 64px cut short. */}
+            <TH align="right" className="w-[72px]" title="Annualised yield at the vendor's last price">Yield</TH>
             <TH className="w-[84px]" title="How often the company pays a dividend">Frequency</TH>
             <TH className="w-[70px]" title="Holders of record on this date receive the dividend">Record</TH>
             <TH className="w-[70px]" title="The day the cash is paid">Paid</TH>

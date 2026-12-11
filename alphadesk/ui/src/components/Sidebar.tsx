@@ -89,7 +89,8 @@ function SectionHeader({ label, open, onToggle, className, children }: {
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-label font-medium text-muted-foreground hover:text-foreground"
+        // the whole height of the section's row folds it, not the 17px of its label (2026-12-11)
+        className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch text-left text-label font-medium text-muted-foreground hover:text-foreground"
       >
         <ChevronDown
           className={`h-[10px] w-[10px] shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}

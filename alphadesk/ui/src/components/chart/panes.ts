@@ -37,10 +37,22 @@ export type PaneSeries =
   | { kind: "line"; points: Point[]; color: string; width?: number }
   | { kind: "area"; points: Point[]; color: string }
 
+/** THE TOP OF AN INDICATOR PANE BELONGS TO ITS LEGEND (2026-12-11). The
+ * series was scaled into the whole box, so a line near its ceiling ran
+ * straight through the pane's own name and figures. The lines now scale into
+ * what is under this band. The volume band has no legend and keeps its box. */
+export const PANE_HEAD = 22
+
 export type Pane = {
   id: string
   height: number
   series: PaneSeries[]
+  /** What each series is called in the legend, in the order they are drawn —
+   * "Signal", "%D". Null for the reading the pane is named after, which needs
+   * no second name. */
+  names?: (string | null)[]
+  /** Folded to its legend line: nothing is drawn but the rule above it. */
+  folded?: boolean
   /** Fixed scale, for a bounded indicator like RSI. Omitted means fit to data. */
   range?: { min: number; max: number }
   /** Horizontal reference lines — RSI's 30/70, MACD's zero. */
@@ -172,7 +184,8 @@ export function indicatorPane(
         ...base, range: { min: 0, max: 100 },
         levels: [p.oversold, 50, p.overbought],
         band: { from: p.oversold, to: p.overbought, color },
-        series: [line(pts), line(ma, "var(--warn)", 1)],
+        series: [line(pts), line(ma, "var(--warn)", 1.25)],
+        names: [null, "MA"],
       }
     }
     case "macd": {
@@ -186,6 +199,7 @@ export function indicatorPane(
           { kind: "histogram", points: m.hist, color: theme.gain, downColor: theme.loss, signs: true, shade: true },
           line(m.macd), line(m.signal, theme.text),
         ],
+        names: ["Hist", "MACD", "Signal"],
       }
     }
     case "stoch": {
@@ -193,7 +207,8 @@ export function indicatorPane(
       if (!enough(k)) return null
       return {
         ...base, range: { min: 0, max: 100 }, levels: [20, 50, 80],
-        series: [line(k), line(d, "var(--n500)")],
+        series: [line(k), line(d, "var(--n600)")],
+        names: ["%K", "%D"],
       }
     }
     case "williams": {
@@ -238,7 +253,8 @@ export function indicatorPane(
       // WHICH way, which is why both directional lines are drawn with it.
       return {
         ...base, range: { min: 0, max: 100 }, levels: [25],
-        series: [line(plusDI, theme.gain, 1), line(minusDI, theme.loss, 1), line(a)],
+        series: [line(plusDI, theme.gain, 1.25), line(minusDI, theme.loss, 1.25), line(a)],
+        names: ["+DI", "−DI", "ADX"],
       }
     }
     default:

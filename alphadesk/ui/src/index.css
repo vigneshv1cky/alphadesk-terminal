@@ -14,6 +14,10 @@
     --font-heading: 'Geist Variable', system-ui, sans-serif;
     /* Nothing on the board is monospace; kept so a stray `font-mono` resolves. */
     --font-mono: ui-monospace, monospace;
+    /* `font-normal` means the app's regular weight, which is not 400: see
+       --weight-regular. Without this the ten places that reset a bold parent
+       back to normal would be the only thin text left. */
+    --font-weight-normal: var(--weight-regular);
 
     /* MOTION (2026-09-18): one duration and one curve for every hover and
        state change, so nothing in the terminal moves at its own speed.
@@ -21,12 +25,8 @@
     --default-transition-duration: 120ms;
     --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 
-    /* THE SPACING GRID (2026-09-18): one step is 4px, so padding, gaps and
-       margins land on whole pixels — p-1 4, p-1.5 6, p-2 8, p-3 12. The
-       default is 0.25rem, which the 14px root turned into 3.5px: p-1.5 was
-       5.25px and no two panels agreed on a pixel. Control heights keep to
-       five: 20 pill, 24 button, 28 field or chip, 32 row, 40 panel header. */
-    --spacing: 4px;
+    /* The spacing step is NOT declared in this block: see THE SPACING GRID,
+       right after it. */
 
     /* THE TYPE SCALE (2026-09-18, option B of four drafted on a design
        canvas): six roles in whole pixels, each step about 1.2x the last.
@@ -120,6 +120,37 @@
     --radius-xl: 12px;
 }
 
+/* THE SPACING GRID (2026-09-18): one step is 4px, so padding, gaps and
+   margins land on whole pixels — p-1 4, p-1.5 6, p-2 8, p-3 12. The
+   default is 0.25rem, which the 14px root turned into 3.5px: p-1.5 was
+   5.25px and no two panels agreed on a pixel. Control heights keep to
+   five: 20 pill, 24 button, 28 field or chip, 32 row, 40 panel header.
+   A STEP IS 5px SINCE 2026-12-11 (the owner: "make the app a bit more
+   roomier"): every inset, gap and margin in the app is written in these
+   steps, while control heights, columns and icons are written in explicit
+   pixels — so one number opens up the whitespace by a quarter and leaves
+   every control the size it was. A row of text padded py-1.5 goes from
+   33px to 36px and a panel header's inset from 12px to 15px; a table's
+   cells keep their side inset (the rule near the foot of this file says
+   why). Half steps land on half pixels (p-1.5 is 7.5px), which a
+   2x screen draws exactly and a 1x screen rounds. This is the one number
+   to nudge: 4 is the old density, 6 is airy.
+
+   ON A PHONE THE STEP IS STILL 4px (2026-12-11). The request was made of a
+   desktop, and a 375px screen has no width to give: its layouts were audited
+   at the 4px step (2026-09-18) and stay on it. That is why the step lives in
+   a block of its own and not in the inline one above: declared inline, its
+   number is written into every utility when the stylesheet is built and no
+   screen can have another; declared here, the utilities read it where they
+   are used. 640px is the app's own line between a phone and everything else
+   (lib/viewport). */
+@theme {
+  --spacing: 5px;
+}
+@media (max-width: 639px) {
+  :root { --spacing: 4px; }
+}
+
 :root {
     /* Modernist light: a light ground, near-black ink, one red accent.
        Ported from the design system's token sheet — never hard-code a hex
@@ -151,7 +182,23 @@
     --popover: #f8f8f8;
     --popover-foreground: #16161d;
     --muted: #eaeaea;
-    --muted-foreground: #5c5c66;
+    /* SECOND-STRENGTH INK IS #4a4a54, 8.8 TO 1 ON A CARD (2026-12-11, the
+       owner: "text in some places appear thin or weak … make it appear
+       strong"). It was #5c5c66, 6.6 to 1, and it is the ink of most of what
+       the app prints: every label in a statistics panel, every secondary
+       column, every subtitle and time — 150 runs of text on the Analysis
+       board alone. At 11 to 13px that grey, drawn at the regular weight with
+       grayscale antialiasing, is what read as weak. Still half the contrast
+       of the full ink (18 to 1), so the two strengths stay two. */
+    --muted-foreground: #4a4a54;
+    /* THE REGULAR WEIGHT IS 500 (the same day, the same sentence). The face
+       is a variable one, and at 11 to 13px its 400 is a stroke about a pixel
+       wide: thin on a white card. 500 is roughly a fifth heavier and costs
+       about 2% of width (a figure of eight characters grows by one pixel).
+       Semibold and bold keep their numbers, so a title still stands out from
+       the text beside it. Light text on a dark ground already draws heavier
+       than it is, so the dark theme takes the half step. */
+    --weight-regular: 500;
 
     /* The four roles. Accent does double duty by design: a falling price AND
        the primary action — a red button never means "down". */
@@ -237,6 +284,7 @@
     --popover-foreground: #ededed;
     --muted: #222222;
     --muted-foreground: #9d9da8;
+    --weight-regular: 450;       /* see the light theme: light on dark draws heavier */
 
     --gain: #4ec87c;
     --gain-tint: #10241a;
@@ -298,6 +346,7 @@
        deliberately abandoned for legibility; Modernist keeps 14px and every
        rem-based size scales off this one line. */
     font-size: 14px;
+    font-weight: var(--weight-regular);
     /* Grayscale antialiasing (2026-11-23): macOS otherwise renders light
        text on dark grounds heavier than it is drawn, which read as hard. */
     -webkit-font-smoothing: antialiased;
@@ -364,6 +413,42 @@
     --panel: #000000;
     background: #000000;
   }
+  /* A PANEL THAT DROPS OUT OF THE BAR IS A CARD LIKE ANY OTHER (2026-12-11,
+     with the board's chips moved into the bar). The bar's scope turns the ink
+     light for everything inside it, and the symbol search that hangs from the
+     board's "+" is inside it now: on the light theme it was light ink on a
+     white card. The page's own values are kept under second names where they
+     are declared (:root below), which a scope cannot reach, and handed back
+     to any floating panel in the bar. */
+  .chrome [data-slot="dialog"] {
+    --foreground: var(--page-foreground);
+    --muted-foreground: var(--page-muted-foreground);
+    --border: var(--page-border);
+    --input: var(--page-input);
+    --background: var(--page-background);
+    --panel: var(--page-panel);
+    --surface: var(--page-surface);
+    --muted: var(--page-muted);
+    --popover: var(--page-popover);
+    --popover-foreground: var(--page-popover-foreground);
+    --ring: var(--page-ring);
+    color: var(--foreground);
+  }
+  /* Resolved HERE, on the root, so they hold the page's values (the light or
+     the dark theme's, whichever the root carries) wherever they are read. */
+  :root {
+    --page-foreground: var(--foreground);
+    --page-muted-foreground: var(--muted-foreground);
+    --page-border: var(--border);
+    --page-input: var(--input);
+    --page-background: var(--background);
+    --page-panel: var(--panel);
+    --page-surface: var(--surface);
+    --page-muted: var(--muted);
+    --page-popover: var(--popover);
+    --page-popover-foreground: var(--popover-foreground);
+    --page-ring: var(--ring);
+  }
 
   /* A card rounds a step more than a menu: it is the larger shape. */
   [data-slot="widget"],
@@ -386,11 +471,36 @@
   @supports not selector(::-webkit-scrollbar) {
     * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--foreground) 22%, transparent) transparent; }
   }
-  *::-webkit-scrollbar { width: 5px; height: 5px; }
+  /* A 5px THUMB IN AN 11px LANE (2026-12-11, the owner: "make it easier to
+     navigate with mouse"). The bar LOOKED right at 5px and was nearly
+     impossible to take hold of with a mouse: the thing you had to hit was
+     five pixels wide. The thumb is still drawn 5px wide — a transparent
+     border on each side keeps it a thin pill, so nothing reads as a slab —
+     but the lane it sits in, which is what the pointer has to land on, is
+     11px, and under the pointer the thumb fills out to 9px. */
+  *::-webkit-scrollbar { width: 11px; height: 11px; }
   *::-webkit-scrollbar-track { background: transparent; }
-  *::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--foreground) 22%, transparent); border-radius: 999px; }
-  *::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--foreground) 45%, transparent); }
+  *::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--foreground) 22%, transparent);
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--foreground) 45%, transparent);
+    border-width: 1px;
+  }
   *::-webkit-scrollbar-corner { background: transparent; }
+
+  /* THE HAND, ON EVERYTHING THAT CAN BE PRESSED (2026-12-11). The styling
+     reset this app builds on gives a button the plain arrow, so of the 113
+     buttons on the Markets board 112 gave a mouse no sign that they could be
+     pressed — only links did. In the base layer, so a control that names a
+     cursor of its own (the chart's crosshair, a drag handle) still wins. */
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), select, summary, label[for],
+  [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"] {
+    cursor: pointer;
+  }
 }
 
 @layer components {
@@ -487,7 +597,10 @@
   .collage {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 16px;
+    /* 20px since 2026-12-11, with the spacing step: the gutters between panels
+       and around the board are literal pixels, so they are moved by hand to
+       keep the same proportion to the insets inside the panels. */
+    gap: 20px;
     /* Room below the last tile (2026-09-11, the reader's call): the board
        ends with air, not with a tile against the bottom edge. 120px of it
        until 2026-09-29, when a tile that fits the viewport started measuring
@@ -496,7 +609,7 @@
        and Posts, which are bare panels on no board and so pay no reserve at
        all. 16px is the gutter: the board still ends with air rather than a
        tile flush to the edge, and hands 104px back. */
-    padding: 16px;
+    padding: 20px;
     background: transparent;
     /* Tiles end where their content does (2026-09-02): a short tile is not
        stretched to its row's tallest neighbour, so a three-row stat grid is a
@@ -547,8 +660,25 @@ tr[aria-selected="true"] > td:last-child {
    it is chrome for nothing (2026-09-16). */
 .scrollbar-none { scrollbar-width: none; }
 .scrollbar-none::-webkit-scrollbar { display: none; width: 0; height: 0; }
-.overflow-x-auto::-webkit-scrollbar { height: 5px; }
+/* The same 5px pill in an 11px lane as every other bar (2026-12-11): a
+   sideways table is moved with the mouse more than any other scroller here. */
+.overflow-x-auto::-webkit-scrollbar { height: 11px; }
 .overflow-x-auto::-webkit-scrollbar-track { background: transparent; }
 /* A pill, like every other scrollbar's thumb (2026-09-18): 3px on a 5px bar
    read as square in the Account page's code box. */
-.overflow-x-auto::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--foreground) 28%, transparent); border-radius: 999px; }
+.overflow-x-auto::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--foreground) 28%, transparent); border: 3px solid transparent; background-clip: content-box; border-radius: 999px; }
+.overflow-x-auto::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--foreground) 45%, transparent); border-width: 1px; }
+
+/* A TABLE'S CELLS KEEP THEIR SIDE INSET (2026-12-11). The spacing step grew
+   to 5px that day, and a table is the one place the extra air cannot simply be
+   taken: its columns are sized in pixels to their widest figure AGAINST an 8px
+   inset (a ticker measured 78px in an 80px column, a three-digit move 78 in
+   78), so two more pixels a side would cut "+804.49%" to an ellipsis — and a
+   figure is never cut. Rows still grow with the step, because that is the
+   block padding. A cell that names one side itself (pl-*, pr-*) keeps what it
+   named: the rule steps aside for that side. Outside the layers on purpose —
+   inside them it could not beat the utility it corrects. */
+:is(td, th).px-2:not([class*="pl-"]):not([class*="ps-"]) { padding-left: 8px; }
+:is(td, th).px-2:not([class*="pr-"]):not([class*="pe-"]) { padding-right: 8px; }
+:is(td, th).px-3:not([class*="pl-"]):not([class*="ps-"]) { padding-left: 12px; }
+:is(td, th).px-3:not([class*="pr-"]):not([class*="pe-"]) { padding-right: 12px; }

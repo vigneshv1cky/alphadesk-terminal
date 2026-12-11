@@ -682,7 +682,12 @@ export type BtnStyle = {
 export function btnCls({ variant = "default", size = "md", icon, active }: BtnStyle = {}, className?: string) {
   return cn(
     "inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xs font-semibold leading-none transition-colors disabled:pointer-events-none disabled:opacity-45",
-    size === "sm" && "h-[20px] px-1.5 text-label",
+    // THE 20px BUTTON IS PRESSED ON 28px OF HEIGHT (2026-12-11, the owner:
+    // "make it easier to navigate with mouse"): it is drawn at 20px, and an
+    // unseen 4px above and below takes the press too. Not to the sides: these
+    // buttons sit flush against each other in a picker, and a margin there
+    // would hand the edge of one button to its neighbour.
+    size === "sm" && "relative h-[20px] px-1.5 text-label after:absolute after:inset-x-0 after:-inset-y-[4px] after:content-['']",
     size === "md" && "h-[24px] px-2 text-caption tracking-ticker",
     size === "lg" && "h-[28px] px-2.5 text-caption tracking-ticker",
     icon && "px-0",

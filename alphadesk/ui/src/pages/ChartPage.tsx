@@ -191,7 +191,7 @@ function BoardRail({ current, onPick }: { current: string; onPick: (s: string) =
               onClick={() => onPick(s)}>
               <span className="shrink-0 whitespace-nowrap font-semibold tracking-ticker">{s}</span>
               <span className="tnum min-w-0 flex-1 text-right">{q ? q.price.toFixed(2) : "…"}</span>
-              <span className={`tnum w-[58px] shrink-0 text-right ${pct == null ? "text-muted-foreground" : up ? "text-gain" : "text-loss"}`}>
+              <span className={`tnum w-[62px] shrink-0 text-right ${pct == null ? "text-muted-foreground" : up ? "text-gain" : "text-loss"}`}>
                 {pct == null ? "—" : `${up ? "+" : ""}${pct.toFixed(2)}%`}
               </span>
               <button type="button" aria-label={`Take ${s} off the board`}

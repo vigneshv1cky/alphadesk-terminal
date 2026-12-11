@@ -1,8 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { Menu, Monitor, Moon, Sun } from "lucide-react"
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
 import { api } from "@/lib/api"
 import { useTheme } from "@/lib/theme"
+import { useNarrowViewport } from "@/lib/viewport"
 import { LandingPage } from "@/components/LandingPage"
 import { OPEN_MENU_EVENT, Sidebar } from "@/components/Sidebar"
 import { SymbolStrip } from "@/components/SymbolStrip"
@@ -117,17 +118,18 @@ const TITLES: Record<string, string> = {
   "/profile": "Profile · AlphaDesk",
 }
 
-/** The header tabs — shortcuts to the surfaces you live on; the rail
- * carries the full list. The AI tab led until the in-app agent was removed
- * (2026-09-17): readers now ask through their own agent over MCP. */
-const TABS = [
-  { to: "/markets", label: "Markets", short: "Markets" },
-  { to: "/analysis", label: "Analysis", short: "Analysis" },
-  { to: "/earnings", label: "Earnings week", short: "Earnings" },
-  // From md: under 768 the rail (a drawer on phones) carries it, and the
-  // header had no room left even for four tabs.
-  { to: "/calendars", label: "Calendars", short: "Calendars", wideOnly: true },
-] as const
+/** THE BOARD IS IN THE BAR (2026-12-11, the owner, of a screenshot of the bar
+ * and the strip under it: "I am thinking of removing [Markets, Analysis,
+ * Earnings week, Calendars] which is already there in left panel and putting
+ * the board which is on bottom there, this will give us more real estate
+ * too"). The bar carried four workspace tabs that the rail beside it lists as
+ * well, and the symbols on the board had a 45px band of their own under it.
+ * The tabs are gone and the board's chips sit where they were, so every page
+ * has that band's height back.
+ *
+ * NOT ON A PHONE. A 375px bar holds the menu button, the mark and the theme
+ * and nothing else; the tabs were already the drawer's there, and the strip
+ * keeps its band under the bar as before. */
 
 /** A redirect that keeps ?symbol= / ?accession=. A bare <Navigate> would drop
  * the query, so an old /chart?symbol=NVDA link would land on Analysis showing
@@ -140,6 +142,51 @@ function RedirectKeepingQuery({ to }: { to: string }) {
 function Shell({ userEmail }: { userEmail?: string | null }) {
   const { pathname } = useLocation()
   const [theme, toggleTheme] = useTheme()
+  const phone = useNarrowViewport()
+
+  // A PAGE SCROLL THAT IS UNDER WAY KEEPS THE WHEEL (2026-12-11, the owner:
+  // "make it easier to navigate with mouse"). A board is several screens tall
+  // and a chart on it takes the wheel for itself, so wheeling down a page
+  // stalled the moment a chart slid under the pointer: the chart began to
+  // zoom and the page stopped. The browser already has a rule for its own
+  // scrolling boxes — a wheel gesture stays with the box it started in until
+  // the wheel pauses or the pointer moves — and this gives the chart the same
+  // one: while the page has scrolled within WHEEL_HOLD_MS and the pointer has
+  // not moved since, a wheel is kept from the chart and the page goes on
+  // scrolling. A wheel that starts at rest over a chart still zooms it, which
+  // is the owner's standing choice (2026-09-10). The hold is renewed by the
+  // wheel itself as well as by the scroll, so the tail of a flick that has
+  // already reached the top of the page does not spill into the chart there.
+  // Nothing here touches the pointer: a press right after a scroll lands.
+  const scroller = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const WHEEL_HOLD_MS = 500
+    let held = -Infinity                       // when the page last moved, or last kept a wheel
+    let at = { x: 0, y: 0 }, anchor = { x: 0, y: 0 }
+    const onScroll = () => { held = performance.now(); anchor = at }
+    // A scroll under a still pointer makes the browser send a move of its own,
+    // at the same place, to refresh what is hovered: only real travel counts.
+    const onMove = (e: PointerEvent) => {
+      at = { x: e.clientX, y: e.clientY }
+      if (Math.abs(at.x - anchor.x) + Math.abs(at.y - anchor.y) > 4) held = -Infinity
+    }
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return       // a pinch, or the browser's own zoom
+      if (performance.now() - held > WHEEL_HOLD_MS) return
+      held = performance.now()
+      e.stopPropagation()                      // never reaches the chart, so nothing cancels the scroll
+    }
+    el.addEventListener("scroll", onScroll, { passive: true })
+    el.addEventListener("pointermove", onMove, { passive: true })
+    el.addEventListener("wheel", onWheel, { capture: true, passive: true })
+    return () => {
+      el.removeEventListener("scroll", onScroll)
+      el.removeEventListener("pointermove", onMove)
+      el.removeEventListener("wheel", onWheel, { capture: true })
+    }
+  }, [])
 
   // Per-page document title
   useEffect(() => { document.title = TITLES[pathname] ?? "AlphaDesk" }, [pathname])
@@ -182,30 +229,18 @@ function Shell({ userEmail }: { userEmail?: string | null }) {
         {/* No tagline (2026-09-18, the owner's call). "Research workspace — no
             order routing" and its divider sat here; the not-a-broker stance
             is stated on the Terms and About pages. */}
-        <div className="min-w-0 flex-1" />
-        {/* Below 640px the tabs are the menu drawer's (the header button):
-            menu, wordmark, tabs and controls overflowed a 375px screen. */}
-        <nav aria-label="Workspaces" className="hidden h-full shrink-0 items-stretch sm:flex">
-          {TABS.map(tab => (
-            <NavLink
-              key={tab.to}
-              to={tab.to}
-              className={({ isActive }) =>
-                `${"wideOnly" in tab ? "hidden md:flex" : "flex"} items-center px-1.5 text-caption font-bold sm:px-2.5 xl:px-4 ${
-                  isActive
-                    ? "border-b-[3px] border-accent bg-panel text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`
-              }
-            >
-              {/* Five tabs since Calendars (2026-09-14): the long labels need
-                  the room a 1280px header has, or the live cluster is pushed
-                  off the right edge at 1024. */}
-              <span className="xl:hidden">{tab.short}</span>
-              <span className="hidden xl:inline">{tab.label}</span>
-            </NavLink>
-          ))}
-        </nav>
+        {/* The board's chips, in the bar (not on a phone, see above). The
+            strip draws itself as a band — a ground, a rule under it, its own
+            insets — so those three are taken off it here and nothing else is
+            touched: its chips, its "+" and its search are as they were.
+            Inside the bar they take the bar's dark inks on their own (the bar
+            is a token scope), and the marked chip keeps the 3px red rule the
+            workspace tabs used to carry here. */}
+        {phone ? <div className="min-w-0 flex-1" /> : (
+          <div className="flex min-w-0 flex-1 items-center [&>div]:min-w-0 [&>div]:flex-1 [&>div]:border-b-0 [&>div]:bg-transparent [&>div]:px-0 [&>div]:py-0">
+            <SymbolStrip />
+          </div>
+        )}
         <div className="flex h-full shrink-0 items-center gap-2 border-l-2 border-border pl-2.5 pr-2.5 sm:gap-3.5 sm:pl-4 sm:pr-4">
           {/* No "Live data" mark or news-age readout (2026-09-18, the owner's
               call before going live): the terminal is always live, and the
@@ -246,9 +281,9 @@ function Shell({ userEmail }: { userEmail?: string | null }) {
           )}
         </div>
       </header>
-      {/* The symbol strip replaces the ticker tape: a static chip row that
-          scopes the board, on every screen. */}
-      <SymbolStrip />
+      {/* On a phone the symbol strip keeps its band under the bar: a static
+          chip row that scopes the board. Everywhere else it is in the bar. */}
+      {phone && <SymbolStrip />}
       {/* Nav rail and content are flex siblings. (A third column, the agent
           panel, was removed on 2026-09-17.) Since the soft-radius pass (2026-09-02) the rails FLOAT:
           rounded panels on the app ground with 10px gutters, instead of
@@ -260,7 +295,7 @@ function Shell({ userEmail }: { userEmail?: string | null }) {
           on macOS an unprevented horizontal wheel is the browser's back
           gesture, so a swipe that the chart does not claim would navigate away
           from the board instead of doing nothing. */}
-      <main className="min-h-0 flex-1 overflow-y-auto overscroll-x-contain">
+      <main ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-x-contain">
         {/* Full height so a page that fills the viewport (the chart
             workspace) can; the boards are taller than it and scroll. */}
         <div className="h-full">

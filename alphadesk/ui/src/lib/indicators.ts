@@ -539,22 +539,22 @@ export const INDICATORS: IndicatorDef[] = [
   { type: "ema", label: "Exponential Moving Average", short: "EMA", group: "Moving averages", place: "overlay",
     params: [len(20)], color: "var(--accent-700)", warmup: p => p.length },
   { type: "wma", label: "Weighted Moving Average", short: "WMA", group: "Moving averages", place: "overlay",
-    params: [len(20)], color: "var(--n500)", warmup: p => p.length },
+    params: [len(20)], color: "var(--n700)", warmup: p => p.length },
   { type: "dema", label: "Double Exponential Moving Average", short: "DEMA", group: "Moving averages", place: "overlay",
-    params: [len(20)], color: "var(--n400)", warmup: p => p.length * 2 },
+    params: [len(20)], color: "var(--n600)", warmup: p => p.length * 2 },
   { type: "tema", label: "Triple Exponential Moving Average", short: "TEMA", group: "Moving averages", place: "overlay",
-    params: [len(20)], color: "var(--n300)", warmup: p => p.length * 3 },
+    params: [len(20)], color: "var(--n500)", warmup: p => p.length * 3 },
   { type: "bb", label: "Bollinger Bands", short: "BB", group: "Bands & channels", place: "overlay",
     params: [len(20), { key: "mult", label: "StdDev", min: 0.1, max: 10, step: 0.1, def: 2 }],
-    color: "var(--n600)", warmup: p => p.length },
+    color: "var(--n700)", warmup: p => p.length },
   { type: "keltner", label: "Keltner Channels", short: "KC", group: "Bands & channels", place: "overlay",
     params: [len(20), { key: "mult", label: "Multiplier", min: 0.1, max: 10, step: 0.1, def: 2 }],
-    color: "var(--n500)", warmup: p => p.length },
+    color: "var(--n600)", warmup: p => p.length },
   { type: "channel", label: "Price Channel", short: "PC", group: "Bands & channels", place: "overlay",
-    params: [len(20)], color: "var(--n400)", warmup: p => p.length },
+    params: [len(20)], color: "var(--n600)", warmup: p => p.length },
   { type: "envelopes", label: "Price Envelopes", short: "ENV", group: "Bands & channels", place: "overlay",
     params: [len(20), { key: "pct", label: "Percent", min: 0.1, max: 50, step: 0.1, def: 2.5 }],
-    color: "var(--n600)", warmup: p => p.length },
+    color: "var(--n700)", warmup: p => p.length },
   { type: "vwap", label: "VWAP", short: "VWAP", group: "Volume", place: "overlay",
     params: [], color: "var(--accent)", warmup: () => 1 },
 
@@ -578,13 +578,13 @@ export const INDICATORS: IndicatorDef[] = [
     color: "var(--foreground)", warmup: p => p.slow + p.signal },
   // Wilder smooths twice, so ADX needs about two periods before it settles.
   { type: "adx", label: "Average Directional Index", short: "ADX", group: "Trend", place: "pane", bounded: true,
-    params: [len(14)], color: "var(--n500)", warmup: p => p.length * 2 },
+    params: [len(14)], color: "var(--n700)", warmup: p => p.length * 2 },
   { type: "atr", label: "Average True Range", short: "ATR", group: "Volatility", place: "pane",
     params: [len(14)], color: "var(--foreground)", warmup: p => p.length },
   { type: "mfi", label: "Money Flow Index", short: "MFI", group: "Volume", place: "pane", bounded: true,
     params: [len(14)], color: "var(--foreground)", warmup: p => p.length + 1 },
   { type: "obv", label: "On-Balance Volume", short: "OBV", group: "Volume", place: "pane",
-    params: [], color: "var(--n500)", warmup: () => 2 },
+    params: [], color: "var(--n700)", warmup: () => 2 },
 ]
 
 export type Indicator = {
@@ -594,6 +594,9 @@ export type Indicator = {
   color?: string
   width?: number
   hidden?: boolean
+  /** A pane folded to its legend line (2026-12-11): the reading stays on
+   * screen as a figure and gives its height back to the price. */
+  folded?: boolean
 }
 
 export const indicatorDef = (type: IndicatorType) => INDICATORS.find(d => d.type === type)!
@@ -662,6 +665,9 @@ export type OverlaySeries = { id: string; color: string; points: Point[]; width?
  * tagged with the instance id rather than one entry per instance — the
  * renderer should not have to know which indicators happen to be multi-line,
  * and the legend can still find its own lines. */
+/** The weight an indicator's line is drawn at until the reader sets one. */
+export const OVERLAY_WIDTH = 1.5
+
 export function buildOverlays(bars: ChartBar[], inds: Indicator[]): OverlaySeries[] {
   const out: OverlaySeries[] = []
   inds = inds.map(i => ({ ...i, params: cleanParams(indicatorDef(i.type), i.params) }))
@@ -677,13 +683,19 @@ export function buildOverlays(bars: ChartBar[], inds: Indicator[]): OverlaySerie
     const def = indicatorDef(ind.type)
     if (def.place !== "overlay" || ind.hidden) continue
     const c = ind.color ?? def.color
-    const w = ind.width ?? 1
+    // A LINE OVER THE PRICE IS 1.5px, LIKE A LINE IN A PANE (2026-12-11, the
+    // owner: "some indicator diagram appear too thin"). It was 1px, and a
+    // band's lines were then let fade to 75% and 45% of a mid grey on top of
+    // that: Bollinger bands were three hairlines the eye had to look for. A
+    // band's rails are drawn at nine tenths now and its middle at six, which
+    // still says which is which. A weight the reader set is kept.
+    const w = ind.width ?? OVERLAY_WIDTH
     const p = ind.params
     const one = (points: Point[]) => out.push({ id: ind.id, color: c, points, width: w })
     const band = (upper: Point[], middle: Point[] | null, lower: Point[]) => {
-      out.push({ id: ind.id, color: fade(c, 0.75), points: upper, width: w })
-      if (middle) out.push({ id: ind.id, color: fade(c, 0.45), points: middle, width: w })
-      out.push({ id: ind.id, color: fade(c, 0.75), points: lower, width: w })
+      out.push({ id: ind.id, color: fade(c, 0.9), points: upper, width: w })
+      if (middle) out.push({ id: ind.id, color: fade(c, 0.6), points: middle, width: w })
+      out.push({ id: ind.id, color: fade(c, 0.9), points: lower, width: w })
     }
     switch (ind.type) {
       case "sma": one(sma(bars, p.length)); break

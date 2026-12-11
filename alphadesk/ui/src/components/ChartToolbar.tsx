@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { usePopoverFocus } from "@/lib/focus"
 import { Activity, PenLine, Search } from "lucide-react"
 import { INDICATORS, type Indicator, type IndicatorDef, type IndicatorType } from "@/lib/indicators"
+import { readIndicatorDefaults } from "@/lib/indicatorDefaults"
 import type { ScaleMode } from "@/components/chart/ChartCanvas"
 import { SERIES_KINDS, type SeriesKind } from "@/lib/series"
 import type { ChartRange, IntervalSpec } from "@/lib/api"
@@ -422,6 +423,9 @@ function IndicatorMenu({ indicators, onAdd, indicatorsReliable, barCount }: {
   }, [needle, barCount])
   const count = (t: IndicatorType) => indicators.filter(i => i.type === t).length
   const paneHidden = !indicatorsReliable
+  // The inputs beside a name are what a new one starts with: the reader's
+  // own default where one is set. Read when the picker opens.
+  const mine = useMemo(() => readIndicatorDefaults(), [])
 
   return (
     <>
@@ -454,7 +458,7 @@ function IndicatorMenu({ indicators, onAdd, indicatorsReliable, barCount }: {
                   <span className="h-[2px] w-3 shrink-0" style={{ background: d.color }} />
                   <span className="min-w-0 flex-1 truncate">{d.label}</span>
                   <span className="shrink-0 text-label text-muted-foreground">
-                    {d.params.map(p => p.def).join(" ")}
+                    {d.params.map(p => mine[d.type]?.params[p.key] ?? p.def).join(" ")}
                   </span>
                   {n > 0 && (
                     <span className="min-w-[18px] shrink-0 rounded-full bg-foreground/10 px-1.5 text-center text-label font-semibold leading-[16px] text-foreground">

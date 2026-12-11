@@ -45,7 +45,8 @@ export function HeadlineTickers({ symbols, max = 4 }: { symbols: string[]; max?:
           title={`Put ${s} on the board and scope it`}
           onClick={pick(s)}
           onKeyDown={e => { if (e.key === "Enter" || e.key === " ") pick(s)(e) }}
-          className="cursor-pointer select-none rounded-xs bg-muted px-1 text-label font-semibold leading-[17px] tracking-ticker text-foreground hover:text-accent-700"
+          // a 17px chip takes the press on the whole height of its line (2026-12-11)
+          className="relative cursor-pointer select-none rounded-xs bg-muted px-1 text-label font-semibold leading-[17px] tracking-ticker text-foreground after:absolute after:inset-x-0 after:-inset-y-[4px] after:content-[''] hover:text-accent-700"
         >
           {s}
         </span>
@@ -64,7 +65,7 @@ export function HeadlineTickers({ symbols, max = 4 }: { symbols: string[]; max?:
             if (e.key !== "Enter" && e.key !== " ") return
             e.stopPropagation(); e.preventDefault(); setOpen(v => !v)
           }}
-          className="cursor-pointer select-none text-label font-medium leading-[15px] text-muted-foreground hover:text-foreground"
+          className="relative cursor-pointer select-none text-label font-medium leading-[15px] text-muted-foreground after:absolute after:-inset-x-[4px] after:-inset-y-[6px] after:content-[''] hover:text-foreground"
         >
           {open ? "−" : `+${more}`}
         </span>
