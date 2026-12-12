@@ -156,11 +156,18 @@ export function Collage({ layout, className, children }: {
    * carried down a long board. `step` gets the pointer and how far the page
    * has scrolled since the gesture began. */
   const track = (cursor: string, step: (p: { clientX: number; clientY: number }, scrolled: number) => void,
-                 up: () => void, cancel: () => void) => {
+                 up: () => void, cancel: () => void, from: { x: number; y: number }) => {
     busy.current = true
     document.body.classList.add("board-gesture")
     document.body.style.cursor = cursor
-    const last = { clientX: 0, clientY: 0 }
+    // THE POINTER IS WHERE IT WAS PRESSED until it moves (2026-12-12, the owner:
+    // "just clicking the resize options shrinks the panel"). It started at
+    // (0, 0), the top-left corner of the window, so a press held for a single
+    // frame read as a pointer parked at the top edge: the page scrolled up and
+    // the first step ran from there, taking a tile to the top-left or a pulled
+    // edge to its minimum. Nothing here acts until the pointer has really moved.
+    const last = { clientX: from.x, clientY: from.y }
+    let moved = false
     const sp = scrollParent(ref.current)
     const at = () => (sp ? sp.scrollTop : window.scrollY)
     const at0 = at()
@@ -168,7 +175,8 @@ export function Collage({ layout, className, children }: {
     const loop = () => {
       const r = sp ? sp.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
       let dy = 0
-      if (last.clientY < r.top + EDGE) dy = -Math.ceil((r.top + EDGE - last.clientY) / 4)
+      if (!moved) { /* a press that has not moved scrolls nothing */ }
+      else if (last.clientY < r.top + EDGE) dy = -Math.ceil((r.top + EDGE - last.clientY) / 4)
       else if (last.clientY > r.bottom - EDGE) dy = Math.ceil((last.clientY - (r.bottom - EDGE)) / 4)
       dy = Math.max(-28, Math.min(28, dy))
       if (dy) {
@@ -178,7 +186,7 @@ export function Collage({ layout, className, children }: {
       }
       raf = requestAnimationFrame(loop)
     }
-    const onMove = (e: PointerEvent) => { last.clientX = e.clientX; last.clientY = e.clientY; step(e, at() - at0) }
+    const onMove = (e: PointerEvent) => { moved = true; last.clientX = e.clientX; last.clientY = e.clientY; step(e, at() - at0) }
     const done = () => {
       cancelAnimationFrame(raf)
       window.removeEventListener("pointermove", onMove)
@@ -286,7 +294,7 @@ export function Collage({ layout, className, children }: {
         setSettling(true)
         layoutRef.current.setBoxes(latest)
       } else end()
-    }, end)
+    }, end, start)
   }
 
   /** MOVE: a press on a tile's GRIP, the button at the left of its header
@@ -309,7 +317,8 @@ export function Collage({ layout, className, children }: {
   const startResize = (e: React.PointerEvent, edge: string) => {
     if (!hot || busy.current || e.button !== 0) return
     e.preventDefault()
-    gesture(hot.id, CURSOR[edge], true, { x: e.clientX, y: e.clientY }, 0,
+    // A pull begins after 3px, like a move after 5: a click on a handle is a click.
+    gesture(hot.id, CURSOR[edge], true, { x: e.clientX, y: e.clientY }, 3,
       (b, dx, dy, minH) => resizeBox(b, edge, dx, dy, minH),
       (r, dx, dy, c, minHeight) => resizeRect(r, edge, dx, dy, c, minHeight))
   }
