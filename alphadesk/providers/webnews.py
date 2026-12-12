@@ -128,6 +128,16 @@ _TV_VENUE = {"NASDAQ": "NASDAQ", "NYSE": "NYSE", "ARCA": "AMEX", "NYSEARCA": "AM
 _TV_MIN_REST_S = 60.0
 #: A symbol no exchange answered for is not tried again for this long.
 _TV_UNKNOWN_S = 6 * 3600.0
+#: HOW FAR BEHIND ITS OWN STAMPS A COPY CAN BE (2026-12-12, the owner: "why new
+#: news is not in top?"). Every address is served from a ten-minute cache, so a
+#: story stamped 11:13 first appears at about 11:23 — and the poll's cursor was
+#: already 11:20, so asking for "stories since the cursor" never saw it. Beam's
+#: and KKR's 11:12–11:13 stories were on their site all morning and missing
+#: here. The market-wide ask reaches back this far beyond the cursor; the
+#: stories it re-reads are the ones already stored, which the store folds into
+#: their rows, and the process-wide seen-set keeps the poll from re-scanning
+#: them. Two cache periods and a little over.
+TV_LAG_S = 25 * 60.0
 
 _tv_lock = threading.Lock()
 _tv_copies: dict[str, tuple[float, list[dict]]] = {}      # address -> (good until, items)
@@ -230,7 +240,7 @@ class TradingViewNews:
               symbols: list[str] | None = None) -> list[Article]:
         floor = _epoch(since)
         if not symbols:
-            return tv_articles(_tv_items({"market": "stock", "market_country": "US"}), floor, limit)
+            return tv_articles(_tv_items({"market": "stock", "market_country": "US"}), floor - TV_LAG_S, limit)
         out: list[Article] = []
         seen: set[str] = set()
         for raw in symbols:
