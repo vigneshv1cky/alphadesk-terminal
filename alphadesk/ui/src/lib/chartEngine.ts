@@ -10,7 +10,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query"
 import { ApiError, api } from "@/lib/api"
 import { focusIndex } from "@/lib/chartTime"
-import { fitNote as fitNoteFor, fittingInterval, rememberInterval, rememberedInterval } from "@/lib/chartFit"
+import { fitNote as fitNoteFor, fittingInterval, isCoin, rememberInterval, rememberedInterval } from "@/lib/chartFit"
 import { keys, useAuthMe, useChartSeries } from "@/lib/queries"
 import { useLiveTrade } from "@/lib/live"
 import { foldLiveTrade, provisionalPoints, tradeIsPastLastBar, type FormingBar } from "@/lib/provisional"
@@ -307,7 +307,7 @@ export function useChartEngine(symbol: string, size: ChartSize, opts: { slot?: n
     if (wantedInterval || !fitCount || isPlaceholderData || !data?.interval || !data.bars?.length) return
     const times = data.bars.map(b => b.t)
     const inRange = times.slice(focusIndex(times, range))
-    const pick = fittingInterval(inRange, data.interval, data.intervals ?? [], fitCount)
+    const pick = fittingInterval(inRange, data.interval, data.intervals ?? [], fitCount, isCoin(symbol))
     if (rememberInterval(range, symbol, fitCount, pick)) setAutoTick(t => t + 1)
   }, [wantedInterval, fitCount, isPlaceholderData, data, range, symbol])
 
