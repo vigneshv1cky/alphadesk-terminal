@@ -56,6 +56,11 @@ export type LayoutEntry = {
    * 48-column board, written `id=x.y.w.h`. A tile with one ignores its span,
    * place and height; a board with none is the flow it has always been. */
   box?: Box | null
+  /** A TILE LOCKED IN PLACE (2026-12-12, the owner: "add individual locks"):
+   * written as a trailing `!`, after whatever else the entry carries. A
+   * locked tile is not moved, resized or pushed by anything the reader does
+   * to another tile (components/Collage). */
+  locked?: boolean
 }
 
 export type LayoutPanel = { id: string; optIn?: boolean }
@@ -68,7 +73,14 @@ export type LayoutPanel = { id: string; optIn?: boolean }
  * clamped, because a step this build does not know is a link from a
  * deployment with more of them, and the tile's own default is a better answer
  * than the nearest one we happen to have. */
-function parseEntry(s: string): LayoutEntry | null {
+function parseEntry(raw: string): LayoutEntry | null {
+  const trimmed = raw.trim()
+  const locked = trimmed.endsWith("!")
+  const e = parseBody(locked ? trimmed.slice(0, -1) : trimmed)
+  return e && locked ? { ...e, locked: true } : e
+}
+
+function parseBody(s: string): LayoutEntry | null {
   const eq = s.indexOf("=")
   if (eq > 0) {
     // A free box, or nothing: four whole numbers that fit the board. One that
@@ -150,12 +162,12 @@ export function resolveLayout(raw: string, all: LayoutPanel[], addNew: boolean):
 export function serializeLayout(
   visible: LayoutEntry[], all: LayoutPanel[], recordHidden: boolean, keep: Set<string> = new Set(),
 ): string {
-  const parts = visible.map(e => e.box
+  const parts = visible.map(e => (e.box
     ? `${e.id}=${e.box.x}.${e.box.y}.${e.box.w}.${e.box.h}`
     : `${e.span ? `${e.id}:${e.span}` : e.id}`
     + `${e.align === "center" ? "@c" : e.align === "right" ? "@r" : ""}`
     // `!= null`: Extra small is step 0, and truthiness dropped it silently.
-    + `${e.height != null ? `~${e.height}` : ""}`)
+    + `${e.height != null ? `~${e.height}` : ""}`) + (e.locked ? "!" : ""))
   if (recordHidden) {
     const shown = new Set(visible.map(e => e.id))
     const known = new Set(all.map(p => p.id))
@@ -182,7 +194,7 @@ export function withdrawDefaults(page: string, raw: string, at: string): string 
   const gone = (WITHDRAWN_DEFAULTS[page] || []).filter(w => !at || at < w.before).map(w => w.id)
   if (!raw || !gone.length) return raw
   return raw.split(",").filter(part => {
-    const id = part.replace(/^-/, "").split(/[:@~=]/)[0]
+    const id = part.replace(/^-/, "").split(/[:@~=!]/)[0]
     return !gone.includes(id)
   }).join(",")
 }

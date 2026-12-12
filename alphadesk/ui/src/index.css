@@ -632,8 +632,9 @@
      where the board can be arranged (data-drag: a wide screen, a mouse, not
      locked). While a gesture runs the whole page takes its cursor and stops
      selecting text, and the tile being carried is dimmed where it stands. */
-  [data-slot="tile-grip"] { display: none; }
+  [data-slot="tile-grip"], [data-slot="tile-lock"] { display: none; }
   .collage[data-drag] [data-slot="tile-grip"] { display: flex; cursor: grab; }
+  .collage[data-drag] [data-slot="tile-lock"] { display: flex; cursor: pointer; }
   /* A tile placed by hand is positioned by the board; while a gesture runs the
      others glide to where it pushes them, in the system's one timing, and the
      tile in the hand is lifted. */

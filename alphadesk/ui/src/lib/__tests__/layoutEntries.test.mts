@@ -157,3 +157,26 @@ test("a box that does not fit the board is dropped and the tile falls back to th
 test("a withdrawn default is found through a box too", () => {
   assert.equal(withdrawDefaults("markets", "chart=0.0.24.41,session-high=0.41.24.30,news", "2026-10-01T00:00:00Z"), "chart=0.0.24.41,news")
 })
+
+test("a tile locked in place is written with a trailing mark, whatever else it carries", () => {
+  const raw = "chart=0.0.24.41!,news=24.0.24.58,filings:6@c~3!,stats:4!,history"
+  const { visible } = parseLayout(raw, analysis)
+  assert.deepEqual(visible.map(e => [e.id, !!e.locked]), [
+    ["chart", true], ["news", false], ["filings", true], ["stats", true], ["history", false],
+  ])
+  assert.deepEqual(visible[0].box, { x: 0, y: 0, w: 24, h: 41 })
+  assert.equal(visible[2].span, 6)
+  assert.equal(visible[2].height, 3)
+  assert.equal(serializeLayout(visible, analysis, false), raw)
+})
+
+test("a board nobody locked reads and writes as it always did", () => {
+  const raw = "chart:8~2,filings@c,news"
+  const { visible } = parseLayout(raw, analysis)
+  assert.ok(visible.every(e => !e.locked))
+  assert.equal(serializeLayout(visible, analysis, false), raw)
+})
+
+test("a withdrawn default is found through a lock mark too", () => {
+  assert.equal(withdrawDefaults("markets", "chart!,session-high!,news", "2026-10-01T00:00:00Z"), "chart!,news")
+})

@@ -2,10 +2,10 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 import { useBoardLocked } from "@/lib/boardLock"
 import type { LayoutApi, PanelDef } from "@/lib/boardLayout"
-import { DraftBoxesContext, FreeCanvasContext } from "@/components/terminal"
+import { BoardLocksContext, DraftBoxesContext, FreeCanvasContext } from "@/components/terminal"
 import { TILE_PX, bandFor } from "@/lib/tileHeight"
 import {
-  GUTTER, MIN_H, ROW, bottom, materialize, moveBox, resizeBox, rowsFor, settle, toRect, unitW,
+  GUTTER, MIN_H, ROW, bottom, hitsFixed, materialize, moveBox, resizeBox, rowsFor, settle, toRect, unitW,
   type Box, type Canvas, type Rect,
 } from "@/lib/boardFree"
 
@@ -34,7 +34,7 @@ import {
  * columns; below that it is one column, in the order a reader's eye takes
  * them: top to bottom, then left to right.
  */
-type Layout = Pick<LayoutApi<PanelDef>, "items" | "free" | "setBoxes">
+type Layout = Pick<LayoutApi<PanelDef>, "items" | "free" | "setBoxes" | "setLocked">
 
 const DRAG_FROM = 5
 const EDGE = 64
@@ -222,6 +222,11 @@ export function Collage({ layout, className, children }: {
    * units, into the tile's new box. */
   const gesture = (id: string, cursor: string, resizing: boolean, start: { x: number; y: number }, threshold: number,
                    shape: (b: Box, dx: number, dy: number, minH: number) => Box) => {
+    // LOCKED TILES (2026-12-12, "individual locks"): a locked tile starts no
+    // gesture, and is an obstacle to the tile in the hand, which stops at its
+    // edge rather than pushing it.
+    const fixed = layoutRef.current.items.filter(i => i.locked).map(i => i.def.id)
+    if (fixed.includes(id)) return
     let g: ReturnType<typeof begin> = null
     let latest: Record<string, Box> | null = null
     const end = () => {
@@ -242,8 +247,17 @@ export function Collage({ layout, className, children }: {
       const u = unitW(g.c)
       const dx = Math.round((clientX - start.x) / u)
       const dy = Math.round((clientY - start.y + scrolled) / ROW)
-      const next = shape(g.base[id], dx, dy, g.minH[id])
-      latest = settle({ ...g.base, [id]: next }, g.order, id)
+      const wanted = shape(g.base[id], dx, dy, g.minH[id])
+      // A LOCKED TILE IS A WALL, NOT A TRAP: a hand that runs into one slides
+      // along it. If the wanted place sits on a locked tile, the half of the
+      // move that is still clear is kept — the horizontal and the vertical in
+      // turn, from the last place that was — and if neither is, the tile stays
+      // where it was.
+      const prev = latest?.[id] ?? g.base[id]
+      const next = [wanted, { ...wanted, y: prev.y, h: prev.h }, { ...wanted, x: prev.x, w: prev.w }]
+        .find(b => !hitsFixed(b, id, g!.base, fixed))
+      if (!next) return
+      latest = settle({ ...g.base, [id]: next }, g.order, id, fixed)
       setDraft(latest)
     }, () => {
       if (g && latest) {
@@ -304,6 +318,12 @@ export function Collage({ layout, className, children }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hotId])
 
+  const lockedIds = React.useMemo(() => new Set(layout.items.filter(i => i.locked).map(i => i.def.id)), [layout.items])
+  const locks = React.useMemo(() => ({
+    ids: lockedIds,
+    toggle: (id: string) => layoutRef.current.setLocked(id, !layoutRef.current.items.find(i => i.def.id === id)?.locked),
+  }), [lockedIds])
+
   // The canvas is as tall as its lowest tile plus room to pull one lower.
   const rows = bottom(boxes)
   const style = shown ? { height: (shown.padTop ?? 0) + rows * ROW + 40 } : undefined
@@ -312,6 +332,7 @@ export function Collage({ layout, className, children }: {
   return (
     <FreeCanvasContext.Provider value={shown}>
       <DraftBoxesContext.Provider value={draft}>
+       <BoardLocksContext.Provider value={locks}>
         <div
           ref={ref}
           data-drag={canDrag ? "" : undefined}
@@ -324,7 +345,7 @@ export function Collage({ layout, className, children }: {
           className={cn("collage relative", className)}
         >
           {children}
-          {canDrag && hot && !active && (
+          {canDrag && hot && !active && !lockedIds.has(hot.id) && (
             <>
               {/* RESIZE: A PILL ON EACH EDGE, AND NO DOTS ON THE CORNERS
                   (2026-12-12, the owner: "dont like the 4 dots in 4 corners",
@@ -357,6 +378,7 @@ export function Collage({ layout, className, children }: {
             </span>
           )}
         </div>
+       </BoardLocksContext.Provider>
       </DraftBoxesContext.Provider>
     </FreeCanvasContext.Provider>
   )

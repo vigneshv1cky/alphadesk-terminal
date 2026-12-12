@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   COLS, MIN_H, MIN_W, ROW, bottom, clampBox, fromRect, materialize, moveBox, readingOrder, resizeBox, rowsFor,
-  settle, toRect, unitW, type Box,
+  hitsFixed, settle, toRect, unitW, type Box,
 } from "../boardFree.ts"
 
 // The board at 1440: 1183.5px wide, 20px padding, 20px gutters.
@@ -160,4 +160,59 @@ test("a tile's pixel height becomes the rows that hold it, never under the minim
   assert.equal(rowsFor(50, 20), MIN_H)
   assert.equal(ROW, 10)
   assert.ok(unitW(C) > 20 && unitW(C) < 30)
+})
+
+test("a locked tile is never moved, and what is pushed goes below it", () => {
+  // b is locked under the pinned a's new place; c sits under b's column.
+  const boxes = {
+    a: { x: 0, y: 0, w: 24, h: 30 },
+    b: { x: 0, y: 30, w: 24, h: 30 },   // locked
+    c: { x: 0, y: 60, w: 24, h: 20 },
+  }
+  // a is pulled taller, down onto b's place: a is not allowed there (the board
+  // refuses it with hitsFixed), so the tile in the hand stays above b.
+  assert.equal(hitsFixed({ x: 0, y: 0, w: 24, h: 40 }, "a", boxes, ["b"]), true)
+  assert.equal(hitsFixed({ x: 0, y: 0, w: 24, h: 30 }, "a", boxes, ["b"]), false)
+  // d, dropped beside, collides with c only: c is pushed below the lowest thing in its way.
+  const out = settle({ ...boxes, d: { x: 12, y: 55, w: 24, h: 20 } }, ["a", "b", "c", "d"], "d", ["b"])
+  assert.deepEqual(out.b, boxes.b)
+  assert.ok(out.c.y >= out.d.y + out.d.h)
+})
+
+test("a pushed tile skips over a locked one in its way", () => {
+  const boxes = {
+    pin: { x: 0, y: 0, w: 24, h: 30 },
+    lockd: { x: 0, y: 30, w: 24, h: 30 },
+    mover: { x: 0, y: 10, w: 24, h: 20 },    // pushed by pin, lands on the locked tile, then below it
+  }
+  const out = settle(boxes, ["pin", "lockd", "mover"], "pin", ["lockd"])
+  assert.deepEqual(out.lockd, boxes.lockd)
+  assert.equal(out.mover.y, 60)
+})
+
+test("settled boxes with locked tiles never overlap, over many random boards", () => {
+  let seed = 7
+  const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n }
+  for (let round = 0; round < 300; round++) {
+    const ids = ["a", "b", "c", "d", "e", "f"]
+    const boxes: Record<string, Box> = {}
+    // a valid board first: settle with nothing pinned
+    const raw: Record<string, Box> = {}
+    for (const id of ids) raw[id] = clampBox({ x: rnd(48), y: rnd(120), w: 12 + rnd(37), h: 14 + rnd(60) })
+    Object.assign(boxes, settle(raw, ids))
+    const fixed = ids.filter(() => rnd(3) === 0)
+    const pinned = ids.filter(i => !fixed.includes(i))[0]
+    if (!pinned) continue
+    // the hand moves the pinned tile somewhere that does not touch a locked one
+    const hand = clampBox({ ...boxes[pinned], x: rnd(48), y: rnd(120) })
+    if (hitsFixed(hand, pinned, boxes, fixed)) continue
+    const out = settle({ ...boxes, [pinned]: hand }, ids, pinned, fixed)
+    for (const f of fixed) assert.deepEqual(out[f], boxes[f], `round ${round}: locked ${f} moved`)
+    assert.deepEqual(out[pinned], hand)
+    for (const a of ids) for (const b of ids) {
+      if (a >= b) continue
+      const A = out[a], B = out[b]
+      assert.ok(!(A.x < B.x + B.w && B.x < A.x + A.w && A.y < B.y + B.h && B.y < A.y + A.h), `round ${round}: ${a} overlaps ${b}`)
+    }
+  }
 })

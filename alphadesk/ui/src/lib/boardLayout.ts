@@ -159,8 +159,11 @@ export type LayoutApi<T extends PanelDef> = {
   all: T[]
   /** `box` is set on every tile of a board arranged freely and on none of one
    * laid out by the grid (lib/boardFree); `free` says which. */
-  items: { def: T; span: number | null; align: TileAlign | null; height: TileHeight; box: Box | null }[]
+  items: { def: T; span: number | null; align: TileAlign | null; height: TileHeight; box: Box | null; locked: boolean }[]
   free: boolean
+  /** Lock a tile in place, or let it go (2026-12-12). A locked tile is not
+   * moved, resized or pushed by a gesture; it is kept in the layout string. */
+  setLocked: (id: string, locked: boolean) => void
   /** Set where tiles are, all at once: a drag moves one and pushes others,
    * and the whole arrangement is stored together. Tiles named here take the
    * box; every other visible tile keeps its own. */
@@ -281,7 +284,7 @@ export function usePageLayout<T extends PanelDef>(
 
   /** What the page renders, in order: the tile and the reader's width for
    * it (null = the component's own). */
-  const flowItems: { def: T; span: number | null; align: TileAlign | null; height: TileHeight; box: Box | null }[] = useMemo(
+  const flowItems: { def: T; span: number | null; align: TileAlign | null; height: TileHeight; box: Box | null; locked: boolean }[] = useMemo(
     () => (isCustom
       // A TILE A SAVED LAYOUT NAMES BUT NOTHING REGISTERS is dropped, not
       // rendered (2026-09-23). It resolved to undefined and the page read
@@ -298,6 +301,7 @@ export function usePageLayout<T extends PanelDef>(
           def,
           span: e.span,
           box: e.box ?? null,
+          locked: !!e.locked,
           align: e.align ?? null,
           // EVERY TILE HAS A SIZE (2026-09-29). With Fit gone there is no
           // "no height", so a layout that names none — every board saved
@@ -309,7 +313,7 @@ export function usePageLayout<T extends PanelDef>(
         }] : []
       })
       : all.filter(w => !w.optIn).map(w => ({
-        def: w, span: null, align: null, height: stepFor(null, w.minStep), box: null,
+        def: w, span: null, align: null, height: stepFor(null, w.minStep), box: null, locked: false,
       }))),
     [isCustom, custom, all],
   )
@@ -545,6 +549,15 @@ export function usePageLayout<T extends PanelDef>(
     commit(entries.map(e => (boxes[e.id] ? { ...e, span: null, align: null, height: null, box: boxes[e.id] } : e)))
   }, [commit])
 
+  const setLocked = useCallback((id: string, locked: boolean) => {
+    const entries = liveRef.current
+    commit(entries.map(e => {
+      if (e.id !== id) return e
+      const { locked: _was, ...rest } = e
+      return locked ? { ...rest, locked: true } : rest
+    }))
+  }, [commit])
+
   const reset = useCallback(() => commit(null), [commit])
 
   /** Put a NAMED layout back, rather than falling through to the page's
@@ -557,5 +570,5 @@ export function usePageLayout<T extends PanelDef>(
   }, [all, commit])
 
 
-  return { all, items, free, setBoxes, isCustom, move, moveTo, setSpan, setAlign, setHeight, applyIds, reset, restore }
+  return { all, items, free, setBoxes, setLocked, isCustom, move, moveTo, setSpan, setAlign, setHeight, applyIds, reset, restore }
 }

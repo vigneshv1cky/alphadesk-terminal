@@ -116,11 +116,18 @@ const overlaps = (a: Box, b: Box) =>
  * thing in its way, and the push cascades because the tiles under it are
  * taken in the same order. Tiles that were clear are untouched, and nothing
  * moves up. */
-export function settle(boxes: Record<string, Box>, order: string[], pinned: string | null = null): Record<string, Box> {
+export function settle(
+  boxes: Record<string, Box>, order: string[], pinned: string | null = null, fixed: Iterable<string> = [],
+): Record<string, Box> {
   const out: Record<string, Box> = { ...boxes }
-  const done: string[] = pinned && out[pinned] ? [pinned] : []
+  // LOCKED TILES ARE SETTLED FIRST AND NEVER MOVE (2026-12-12, "individual
+  // locks"): everything else is pushed round them, below the lowest of them in
+  // its way, exactly as it is pushed below any other settled tile.
+  const stay = new Set([...fixed].filter(id => out[id] && id !== pinned))
+  const done: string[] = [...stay]
+  if (pinned && out[pinned]) done.push(pinned)
   const rest = order
-    .filter(id => id !== pinned && out[id])
+    .filter(id => id !== pinned && !stay.has(id) && out[id])
     .sort((a, b) => out[a].y - out[b].y || out[a].x - out[b].x)
   for (const id of rest) {
     const b = { ...out[id] }
@@ -137,6 +144,13 @@ export function settle(boxes: Record<string, Box>, order: string[], pinned: stri
     done.push(id)
   }
   return out
+}
+
+/** Whether `box`, standing for tile `id`, would sit on a locked tile. A locked
+ * tile is an obstacle to the tile in the hand, not something it can push. */
+export function hitsFixed(box: Box, id: string, boxes: Record<string, Box>, fixed: Iterable<string>): boolean {
+  for (const f of fixed) if (f !== id && boxes[f] && overlaps(box, boxes[f])) return true
+  return false
 }
 
 /** The row just under the lowest tile. */

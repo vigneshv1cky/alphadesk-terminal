@@ -1,6 +1,6 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
-import { GripVertical } from "lucide-react"
+import { GripVertical, Lock, LockOpen } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { LARGEST_STEP, TILE_PX, bandFor, stepFor, type ScreenBand } from "@/lib/tileHeight"
 import { toRect, type Box, type Canvas, type Rect } from "@/lib/boardFree"
@@ -174,6 +174,10 @@ export const HeightOverride = React.createContext<number | null>(null)
  * widget clears it for everything inside, so a panel built of panels is one
  * tile, not several. Null off a board, where nothing can be dragged. */
 export const TileIdContext = React.createContext<string | null>(null)
+/** WHICH TILES ARE LOCKED IN PLACE, and the switch (2026-12-12, "individual
+ * locks"). Provided by the board's Collage; a tile reads its own entry by its
+ * id. Null off a board, where there is nothing to lock. */
+export const BoardLocksContext = React.createContext<{ ids: ReadonlySet<string>; toggle: (id: string) => void } | null>(null)
 /** A BOARD ARRANGED FREELY (2026-12-12, lib/boardFree, components/Collage).
  * The board's measure, set only while its tiles are placed by box; null is the
  * grid, and a tile then lays itself out as it always did. */
@@ -319,6 +323,8 @@ export function Widget({
 
   const overrideSpan = React.useContext(SpanOverride)
   const tileId = React.useContext(TileIdContext)
+  const locks = React.useContext(BoardLocksContext)
+  const tileLocked = !!(tileId && locks?.ids.has(tileId))
   const rect = React.useContext(TileRectContext)
   const align = React.useContext(AlignOverride)
   // THE READER'S HEIGHT WINS OVER THE TILE'S OWN, exactly as their width
@@ -474,7 +480,7 @@ export function Widget({
               scrolls as it always did. index.css shows it where the board can
               be arranged (a wide screen, a mouse, not locked). 20 x 28 so
               there is something to hit. */}
-          {tileId && (
+          {tileId && !tileLocked && (
             <span data-slot="tile-grip" aria-hidden="true" title="Drag to move"
                   className="-ml-2 -mr-1 h-[28px] w-[20px] shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
               <GripVertical className="size-3.5" />
@@ -513,6 +519,22 @@ export function Widget({
           {subtitle && <div className="min-w-0 flex-1 sm:hidden" />}
           {!subtitle && <div className="min-w-0 flex-1" />}
           {actions}
+          {/* THE TILE'S OWN LOCK (2026-12-12, the owner: "add individual
+              locks"; AlphaSpace puts an open lock at the right of each panel's
+              header). Closed, the tile stays where it is: it cannot be moved
+              or resized, and nothing dragged into its way pushes it. Shown
+              where the board can be arranged, like the grip. */}
+          {tileId && locks && (
+            <button type="button" data-slot="tile-lock" aria-pressed={tileLocked}
+                    aria-label={tileLocked ? "Unlock this tile" : "Lock this tile in place"}
+                    title={tileLocked ? "Locked in place. Press to unlock." : "Lock in place"}
+                    onClick={() => locks.toggle(tileId)}
+                    className={cn(
+                      "-mr-1 h-[28px] w-[28px] shrink-0 items-center justify-center rounded-sm hover:bg-foreground/10 hover:text-foreground",
+                      tileLocked ? "text-foreground" : "text-muted-foreground")}>
+              {tileLocked ? <Lock className="size-3.5" aria-hidden="true" /> : <LockOpen className="size-3.5" aria-hidden="true" />}
+            </button>
+          )}
         </header>
       )}
       {toolbar && (
