@@ -204,3 +204,22 @@ import { cleanParams, indicatorDef, quantizeParam } from "../indicators.ts"
   ok("MACD keeps its fast period below its slow one", macd.fast < macd.slow, JSON.stringify(macd))
   ok("a fractional length is cleaned before the average reads it", cleanParams(indicatorDef("sma"), { length: 20.5 }).length === 21)
 }
+
+// ── Default line colours (2026-12-12, "a bit darker") ───────────────────────
+import { INDICATORS, buildOverlays, newIndicator } from "../indicators.ts"
+{
+  const step = (c: string) => { const m = /--n(\d)00\)/.exec(c); return m ? Number(m[1]) : null }
+  const lines = INDICATORS.filter(d => d.place === "overlay")
+  ok("no line drawn over the price defaults lighter than the sixth grey",
+    lines.every(d => { const n = step(d.color); return n == null || n >= 6 }),
+    lines.map(d => `${d.type}:${d.color}`).join(" "))
+  const bb = buildOverlays(rising, [newIndicator("bb")])
+  ok("a band is three lines", bb.length === 3, String(bb.length))
+  ok("a band's rails are drawn at full strength, in the indicator's own colour",
+    bb[0].color === indicatorDef("bb").color && bb[2].color === indicatorDef("bb").color, `${bb[0].color} ${bb[2].color}`)
+  ok("a band's middle is the lighter of the three, still readable (80%)", /80%/.test(bb[1].color), bb[1].color)
+  const own = buildOverlays(rising, [newIndicator("bb", {}, "#c0392b")])
+  ok("a colour the reader chose is kept on every line", own[0].color === "#c0392b" && own[2].color === "#c0392b")
+}
+console.log(`default colours: ${pass} passed, ${fail} failed`)
+if (fail) process.exit(1)
