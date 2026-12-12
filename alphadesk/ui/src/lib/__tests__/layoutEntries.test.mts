@@ -134,3 +134,26 @@ test("withdrawing a Markets default touches no other page", () => {
   assert.equal(withdrawDefaults("analysis", raw, ""), raw)
   assert.equal(withdrawDefaults("view:abc", raw, ""), raw)
 })
+
+test("a freely placed tile is written as its box and read back as the same", () => {
+  const all = analysis
+  const raw = "chart=0.0.24.41,news=24.0.24.58,filings:6~3"
+  const { visible } = parseLayout(raw, all)
+  assert.deepEqual(visible.map(e => [e.id, e.box ?? null, e.span]), [
+    ["chart", { x: 0, y: 0, w: 24, h: 41 }, null],
+    ["news", { x: 24, y: 0, w: 24, h: 58 }, null],
+    ["filings", null, 6],
+  ])
+  assert.equal(serializeLayout(visible, all, false), raw)
+})
+
+test("a box that does not fit the board is dropped and the tile falls back to the flow", () => {
+  const { visible } = parseLayout("chart=40.0.24.41,news=0.0.5.41,filings=0.0.24.3,stats=a.b.c.d,history=1.2.3", analysis)
+  assert.deepEqual(visible.map(e => [e.id, e.box ?? null]), [
+    ["chart", null], ["news", null], ["filings", null], ["stats", null], ["history", null],
+  ])
+})
+
+test("a withdrawn default is found through a box too", () => {
+  assert.equal(withdrawDefaults("markets", "chart=0.0.24.41,session-high=0.41.24.30,news", "2026-10-01T00:00:00Z"), "chart=0.0.24.41,news")
+})

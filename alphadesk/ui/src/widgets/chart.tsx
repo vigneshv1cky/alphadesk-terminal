@@ -6,7 +6,7 @@ import { ChartSurface } from "@/components/chart/ChartSurface"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { resetChartPrefs } from "@/lib/chartPrefs"
 import { ChartRanges, ChartToolbar } from "@/components/ChartToolbar"
-import { Empty, HEADER_BAND, HeightOverride, useScreenBand, Widget } from "@/components/terminal"
+import { Empty, HEADER_BAND, HeightOverride, TileRectContext, useScreenBand, Widget } from "@/components/terminal"
 import { TILE_PX, stepFor } from "@/lib/tileHeight"
 import { useChartEngine } from "@/lib/chartEngine"
 import { useChartCapabilities } from "@/lib/queries"
@@ -154,7 +154,9 @@ function useCanvasHeight(ref: React.RefObject<HTMLDivElement | null>, ready: boo
   const band = useScreenBand()
   // The whole tile the reader asked for, less its header, less what the plot
   // has to share the body with.
-  const tile = TILE_PX[band][stepFor(step, 2)]
+  // A tile placed freely takes the height it was given (components/Collage).
+  const placed = React.useContext(TileRectContext)
+  const tile = placed ? Math.round(placed.height) : TILE_PX[band][stepFor(step, 2)]
   // ON A PHONE THE 260px FLOOR STANDS, AND THE TILE GROWS FOR IT (2026-12-11).
   // A phone's board is one column: there is no tile beside the chart to be
   // uneven with, and a phone's medium tile would leave the plot about 130px.

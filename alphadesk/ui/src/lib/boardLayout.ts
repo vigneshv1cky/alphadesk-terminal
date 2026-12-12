@@ -3,7 +3,8 @@ import { useLocation, useSearchParams } from "react-router-dom"
 import { widgets } from "@/widgets/registry"
 import { useExternalWidgets } from "@/lib/queries"
 import { whichWins } from "@/lib/boardSync"
-import { stepFor } from "@/lib/tileHeight"
+import { TILE_PX, stepFor } from "@/lib/tileHeight"
+import { GUTTER, bottom, readingOrder, rowsFor, type Box } from "@/lib/boardFree"
 import { parseLayout, resolveLayout, serializeLayout, withdrawDefaults, type LayoutEntry, type TileAlign, type TileHeight } from "@/lib/layoutEntries"
 
 /** The Markets board's composition — which tiles render, in what order.
@@ -156,7 +157,14 @@ export type PanelDef = {
  * shape, whichever page it is composing. */
 export type LayoutApi<T extends PanelDef> = {
   all: T[]
-  items: { def: T; span: number | null; align: TileAlign | null; height: TileHeight }[]
+  /** `box` is set on every tile of a board arranged freely and on none of one
+   * laid out by the grid (lib/boardFree); `free` says which. */
+  items: { def: T; span: number | null; align: TileAlign | null; height: TileHeight; box: Box | null }[]
+  free: boolean
+  /** Set where tiles are, all at once: a drag moves one and pushes others,
+   * and the whole arrangement is stored together. Tiles named here take the
+   * box; every other visible tile keeps its own. */
+  setBoxes: (boxes: Record<string, Box>) => void
   isCustom: boolean
   move: (id: string, dir: -1 | 1) => void
   /** Put a tile at a position — the whole way in one move. */
@@ -273,7 +281,7 @@ export function usePageLayout<T extends PanelDef>(
 
   /** What the page renders, in order: the tile and the reader's width for
    * it (null = the component's own). */
-  const items: { def: T; span: number | null; align: TileAlign | null; height: TileHeight }[] = useMemo(
+  const flowItems: { def: T; span: number | null; align: TileAlign | null; height: TileHeight; box: Box | null }[] = useMemo(
     () => (isCustom
       // A TILE A SAVED LAYOUT NAMES BUT NOTHING REGISTERS is dropped, not
       // rendered (2026-09-23). It resolved to undefined and the page read
@@ -289,6 +297,7 @@ export function usePageLayout<T extends PanelDef>(
         return def ? [{
           def,
           span: e.span,
+          box: e.box ?? null,
           align: e.align ?? null,
           // EVERY TILE HAS A SIZE (2026-09-29). With Fit gone there is no
           // "no height", so a layout that names none — every board saved
@@ -300,10 +309,32 @@ export function usePageLayout<T extends PanelDef>(
         }] : []
       })
       : all.filter(w => !w.optIn).map(w => ({
-        def: w, span: null, align: null, height: stepFor(null, w.minStep),
+        def: w, span: null, align: null, height: stepFor(null, w.minStep), box: null,
       }))),
     [isCustom, custom, all],
   )
+
+  /** A BOARD ARRANGED FREELY (2026-12-12, lib/boardFree). Once any tile has a
+   * box every tile has one: a tile the layout never placed — one the page
+   * gained since, or one the widget library just added — goes under the rest
+   * at half the board's width, and the tiles are listed top to bottom, left to
+   * right, which is the order a narrow screen's single column reads them in. */
+  const items = useMemo(() => {
+    if (!flowItems.some(i => i.box)) return flowItems
+    const boxes: Record<string, Box> = {}
+    for (const i of flowItems) if (i.box) boxes[i.def.id] = i.box
+    let next = bottom(boxes)
+    for (const i of flowItems) {
+      if (boxes[i.def.id]) continue
+      const h = rowsFor(TILE_PX.standard[stepFor(null, i.def.minStep)], GUTTER)
+      boxes[i.def.id] = { x: 0, y: next, w: 24, h }
+      next += h
+    }
+    const order = readingOrder(flowItems.map(i => i.def.id), boxes)
+    const byId = new Map(flowItems.map(i => [i.def.id, i]))
+    return order.map(id => ({ ...byId.get(id)!, box: boxes[id] }))
+  }, [flowItems])
+  const free = items.some(i => i.box)
 
   /** THE ARRANGEMENT A SECOND CHANGE BUILDS ON (2026-09-29, the owner: "the
    * customize board doesnt work properly sometimes, had to reload").
@@ -431,7 +462,13 @@ export function usePageLayout<T extends PanelDef>(
     : settled
   liveRef.current = entries
 
+  /** A board arranged freely has no order, width or height to pick: its tiles
+   * are where they are. The flow's setters leave it alone, and the editor
+   * does not offer them. */
+  const isFree = () => liveRef.current.some(e => e.box)
+
   const move = useCallback((id: string, dir: -1 | 1) => {
+    if (isFree()) return
     const entries = liveRef.current
     const i = entries.findIndex(e => e.id === id)
     const j = i + dir
@@ -448,6 +485,7 @@ export function usePageLayout<T extends PanelDef>(
    * you make them. Drag was tried and rejected for this editor; naming the
    * destination reaches it in one move and needs no new interaction. */
   const moveTo = useCallback((id: string, index: number) => {
+    if (isFree()) return
     const entries = liveRef.current
     const i = entries.findIndex(e => e.id === id)
     const to = Math.max(0, Math.min(entries.length - 1, index))
@@ -461,6 +499,7 @@ export function usePageLayout<T extends PanelDef>(
   /** Give a tile a width (3–12 grid columns), or null to hand it back to
    * the component's own default. */
   const setSpan = useCallback((id: string, span: number | null) => {
+    if (isFree()) return
     const entries = liveRef.current
     commit(entries.map(e => e.id === id
       ? { ...e, span: span ? Math.max(3, Math.min(12, span)) : null }
@@ -468,11 +507,13 @@ export function usePageLayout<T extends PanelDef>(
   }, [commit])
 
   const setAlign = useCallback((id: string, align: TileAlign | null) => {
+    if (isFree()) return
     const entries = liveRef.current
     commit(entries.map(e => (e.id === id ? { ...e, align } : e)))
   }, [commit])
 
   const setHeight = useCallback((id: string, height: TileHeight | null) => {
+    if (isFree()) return
     const entries = liveRef.current
     commit(entries.map(e => (e.id === id ? { ...e, height } : e)))
   }, [commit])
@@ -480,10 +521,28 @@ export function usePageLayout<T extends PanelDef>(
   const applyIds = useCallback((ids: string[]) => {
     const entries = liveRef.current
     const keep = entries.filter(e => ids.includes(e.id))
-    const added = ids.filter(id => !entries.some(e => e.id === id))
-      .map(id => ({ id, span: null }))
+    const placing = keep.some(e => e.box)
+    const boxes: Record<string, Box> = {}
+    for (const e of keep) if (e.box) boxes[e.id] = e.box
+    let at = bottom(boxes)
+    const added = ids.filter(id => !entries.some(e => e.id === id)).map((id): LayoutEntry => {
+      // On a freely arranged board a tile joins under the rest, not "last".
+      if (!placing) return { id, span: null }
+      const w = all.find(p => p.id === id)
+      const h = rowsFor(TILE_PX.standard[stepFor(null, w?.minStep)], GUTTER)
+      const box = { x: 0, y: at, w: 24, h }
+      at += h
+      return { id, span: null, box }
+    })
     const next = [...keep, ...added]
     if (next.length) commit(next)
+  }, [commit, all])
+
+  /** Put tiles where a drag left them. Only the named tiles change; the rest
+   * of the board keeps what it had, so a drag stores one arrangement. */
+  const setBoxes = useCallback((boxes: Record<string, Box>) => {
+    const entries = liveRef.current
+    commit(entries.map(e => (boxes[e.id] ? { ...e, span: null, align: null, height: null, box: boxes[e.id] } : e)))
   }, [commit])
 
   const reset = useCallback(() => commit(null), [commit])
@@ -498,5 +557,5 @@ export function usePageLayout<T extends PanelDef>(
   }, [all, commit])
 
 
-  return { all, items, isCustom, move, moveTo, setSpan, setAlign, setHeight, applyIds, reset, restore }
+  return { all, items, free, setBoxes, isCustom, move, moveTo, setSpan, setAlign, setHeight, applyIds, reset, restore }
 }
