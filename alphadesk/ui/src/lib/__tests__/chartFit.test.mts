@@ -88,3 +88,69 @@ test("a pick is remembered per width, and the last one stands in for a width not
   assert.equal(rememberedInterval("5D", "AAPL", 383), "30m")
   assert.equal(rememberedInterval("5D", "BTC-USD", 140), null)     // a coin is its own kind
 })
+
+test("weekly and monthly bars expand when estimating finer daily-family bars, never oscillating", () => {
+  // Build 1Y and 5Y daily, weekly, and monthly series for both stocks (weekdays) and coins (7 days).
+  const buildSeries = (startUtc: number, endUtc: number, coin: boolean) => {
+    const d1: string[] = []
+    for (let t = startUtc; t < endUtc; t += 86_400_000) {
+      const wd = new Date(t).getUTCDay()
+      if (coin || (wd !== 0 && wd !== 6)) d1.push(new Date(t + 5 * 3_600_000).toISOString())
+    }
+    const w1: string[] = [], m1: string[] = []
+    const seenW = new Set<number>(), seenM = new Set<string>()
+    for (const iso of d1) {
+      const day = iso.slice(0, 10)
+      const wk = Math.floor((Math.floor(Date.parse(`${day}T00:00:00Z`) / 86_400_000) + 3) / 7)
+      if (!seenW.has(wk)) { seenW.add(wk); w1.push(iso) }
+      const mo = day.slice(0, 7)
+      if (!seenM.has(mo)) { seenM.add(mo); m1.push(iso) }
+    }
+    return { "1d": d1, "1wk": w1, "1mo": m1 } as Record<string, string[]>
+  }
+
+  const offered = ["1d", "1wk", "1mo"]
+  const cases: [string, Record<string, string[]>, boolean][] = [
+    ["1Y stock", buildSeries(Date.UTC(2025, 11, 11), Date.UTC(2026, 11, 11), false), false],
+    ["5Y stock", buildSeries(Date.UTC(2021, 11, 11), Date.UTC(2026, 11, 11), false), false],
+    ["1Y coin", buildSeries(Date.UTC(2025, 11, 11), Date.UTC(2026, 11, 11), true), true],
+    ["5Y coin", buildSeries(Date.UTC(2021, 11, 11), Date.UTC(2026, 11, 11), true), true],
+  ]
+
+  // The exact Portfolio 1Y case that glitched: 52 weekly bars on a half-width tile (~150 slots) must stay 1wk.
+  const y1 = cases[0][1]
+  assert.equal(fittingInterval(y1["1d"], "1d", offered, 150, false), "1wk")
+  assert.equal(fittingInterval(y1["1wk"], "1wk", offered, 150, false), "1wk")
+  // Widening to a full-width /chart (383 slots) still steps back down from 1wk to 1d cleanly.
+  assert.equal(fittingInterval(y1["1wk"], "1wk", offered, 383, false), "1d")
+
+  // Exhaustive convergence check across every integer width from 20 to 2000 bars:
+  // starting from any interval must converge to a fixed point with zero oscillation,
+  // and starting from the server default (1d) settles in at most one step.
+  for (const [label, series, coin] of cases) {
+    for (let fit = 20; fit <= 2000; fit += 1) {
+      const fromDay = fittingInterval(series["1d"], "1d", offered, fit, coin)
+      assert.equal(
+        fittingInterval(series[fromDay], fromDay, offered, fit, coin),
+        fromDay,
+        `${label} oscillated from 1d at fit=${fit}: 1d -> ${fromDay}`,
+      )
+      for (const start of offered) {
+        let cur = start
+        const seen = new Set<string>([cur])
+        for (let step = 0; step < 3; step++) {
+          const next = fittingInterval(series[cur], cur, offered, fit, coin)
+          if (next === cur) break
+          assert.ok(!seen.has(next), `${label} cycled at fit=${fit} from ${start}: ${[...seen, next].join(" -> ")}`)
+          seen.add(next)
+          cur = next
+        }
+        assert.equal(
+          fittingInterval(series[cur], cur, offered, fit, coin),
+          cur,
+          `${label} did not reach a fixed point at fit=${fit} from ${start}: ended on ${cur}`,
+        )
+      }
+    }
+  }
+})

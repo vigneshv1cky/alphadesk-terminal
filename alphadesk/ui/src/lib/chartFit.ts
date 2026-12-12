@@ -41,9 +41,22 @@ export function intervalMinutes(id: string): number | null {
 
 const DAILY = ["1d", "1wk", "1mo"]
 
+/** Whether a symbol trades every day of the week (a coin pair) rather than
+ * Monday–Friday market sessions. */
+export const isCoin = (symbol: string): boolean => /[-/]USD[CT]?$/i.test(symbol)
+
 /** Roughly how many `to` bars cover the same span as `times`, which are
- * `from` bars. Infinity when it cannot be told (finer than a daily series). */
-export function estimateBars(times: string[], from: string, to: string, timeZone = "America/New_York"): number {
+ * `from` bars. Infinity when it cannot be told (finer than a daily series).
+ *
+ * STEPPING FINER AMONG DAILY/WEEKLY/MONTHLY MUST EXPAND, NOT COUNT DATES
+ * (2026-12-11, owner screen recording: "app is glitching", 128 transitions in
+ * 6.39s on Portfolio 1Y). Counting distinct dates of 52 weekly bars returned
+ * 52 for `to="1d"` instead of ~254, so a half-width 1Y chart stepped 1d -> 1wk
+ * (254 > fit), then saw 52 <= fit * 0.9 and stepped right back 1wk -> 1d in an
+ * infinite ~10 Hz loop. Expanding coarser daily-family bars by a strict upper
+ * bound (5 trading days/week or 7 for coins, 4.5 weeks/month, 23 or 31
+ * days/month) guarantees est >= actual so stepping finer can never bounce back. */
+export function estimateBars(times: string[], from: string, to: string, timeZone = "America/New_York", coin = false): number {
   const n = times.length
   if (!n) return 0
   if (to === from) return n
@@ -52,7 +65,14 @@ export function estimateBars(times: string[], from: string, to: string, timeZone
     if (fromMin == null) return Infinity
     return Math.ceil((n * fromMin) / toMin)
   }
-  if (!DAILY.includes(to)) return Infinity
+  const toIdx = DAILY.indexOf(to)
+  if (toIdx < 0) return Infinity
+  const fromIdx = DAILY.indexOf(from)
+  if (fromIdx > toIdx) {
+    if (from === "1wk" && to === "1d") return n * (coin ? 7 : 5)
+    if (from === "1mo" && to === "1wk") return Math.ceil(n * 4.5)
+    if (from === "1mo" && to === "1d") return n * (coin ? 31 : 23)
+  }
   const fmt = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
   const days = new Set<string>(), weeks = new Set<number>(), months = new Set<string>()
   for (const t of times) {
@@ -72,12 +92,12 @@ export function estimateBars(times: string[], from: string, to: string, timeZone
  * Moving to a FINER interval needs a tenth of room to spare, so a series that
  * lands just over the line at one interval and just under it at the next does
  * not swap back and forth on every refresh. */
-export function fittingInterval(times: string[], served: string, offered: string[], fit: number): string {
+export function fittingInterval(times: string[], served: string, offered: string[], fit: number, coin = false): string {
   const list = offered.length ? offered : [served]
   const at = list.indexOf(served)
   for (let k = 0; k < list.length; k++) {
     const iv = list[k]
-    const est = estimateBars(times, served, iv)
+    const est = estimateBars(times, served, iv, "America/New_York", coin)
     const finer = at >= 0 && k < at
     if (est <= (finer ? fit * 0.9 : fit)) return iv
   }
@@ -102,7 +122,7 @@ export function fitNote(rangeBars: number, fit: number, label: string): string |
 const byWidth = new Map<string, string>()
 const latest = new Map<string, string>()
 
-const kind = (symbol: string) => (/[-/]USD[CT]?$/i.test(symbol) ? "coin" : "stock")
+const kind = (symbol: string) => (isCoin(symbol) ? "coin" : "stock")
 const widthKey = (range: string, symbol: string, fit: number) => `${range}|${kind(symbol)}|${Math.round(fit / 20)}`
 const baseKey = (range: string, symbol: string) => `${range}|${kind(symbol)}`
 
