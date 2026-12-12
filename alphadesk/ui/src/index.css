@@ -632,7 +632,17 @@
      and the tile being carried is dimmed where it stands. */
   .collage[data-drag] [data-slot="widget-header"] { cursor: grab; user-select: none; }
   .collage[data-drag] [data-slot="widget-header"] :is(button, a, input, select, label, summary, [role="button"], [role="tab"]) { cursor: pointer; }
-  [data-slot="widget"][data-dragging] { opacity: 0.45; }
+  /* A tile placed by hand is positioned by the board; while a gesture runs the
+     others glide to where it pushes them, in the system's one timing, and the
+     tile in the hand is lifted. */
+  .collage[data-gesture] > [data-slot="widget"] {
+    transition: left 120ms cubic-bezier(0.2, 0, 0, 1), top 120ms cubic-bezier(0.2, 0, 0, 1),
+                width 120ms cubic-bezier(0.2, 0, 0, 1), height 120ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .collage > [data-slot="widget"][data-dragging] {
+    z-index: 20; transition: none !important;
+    box-shadow: 0 14px 36px rgb(0 0 0 / 0.28) !important;
+  }
   body.board-gesture * { cursor: inherit !important; }
   body.board-gesture, body.board-gesture * { user-select: none !important; }
 }

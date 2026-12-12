@@ -186,14 +186,23 @@ export function BoardEditor({
           position. */}
       {/* 32px, the height the system gives a TABLE ROW — this is one, and at
           23px it sat squashed against the bar above it. */}
-      <div className="hidden min-h-[32px] items-center gap-2 border-b border-row-rule px-2.5 text-label text-muted-foreground md:flex">
+      {/* A BOARD ARRANGED BY HAND HAS NO ORDER, WIDTH OR HEIGHT TO PICK
+          (2026-12-12): each tile is where it was put, and the pickers below
+          would be setting numbers nothing reads. They come back with Reset. */}
+      {layout.free && (
+        <p className="px-4 py-4 text-caption leading-[1.5] text-muted-foreground">
+          This board is arranged by hand: drag a tile by its header to move it, and pull any edge or corner to resize it.
+          Widgets adds or removes tiles, and Reset puts every tile back in rows.
+        </p>
+      )}
+      <div className={`${layout.free ? "!hidden " : ""}hidden min-h-[32px] items-center gap-2 border-b border-row-rule px-2.5 text-label text-muted-foreground md:flex`}>
         <span className="min-w-[120px] flex-1">Tile</span>
         <span className="w-[64px]">Order</span>
         <span className="w-[92px]">Width</span>
         <span className="w-[92px]">Height</span>
         <span className="w-[96px] text-center">Place</span>
       </div>
-      <ul className="px-2.5 py-2">
+      <ul className={`px-2.5 py-2${layout.free ? " hidden" : ""}`}>
         {items.map(({ def: w, span, align, height }, i) => (
           <li key={w.id} className="row-rule flex min-h-[44px] flex-wrap items-center gap-x-2 gap-y-2 py-2.5">
             {/* The label takes the slack and the controls sit flush right —

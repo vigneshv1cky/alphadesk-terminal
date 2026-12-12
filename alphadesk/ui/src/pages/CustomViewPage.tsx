@@ -114,7 +114,7 @@ function Board({ viewId, viewName, mine, editorOpen, onEditorOpenChange, library
   // because this no longer has its own opinion about the format.
   const serialized = useMemo(
     () => serializeLayout(
-      layout.items.map(({ def, span, align, height }) => ({ id: def.id, span, align, height })),
+      layout.items.map(({ def, span, align, height, box }) => ({ id: def.id, span, align, height, box })),
       layout.all, false),
     [layout.items, layout.all],
   )
@@ -172,10 +172,10 @@ function Board({ viewId, viewName, mine, editorOpen, onEditorOpenChange, library
         />
       </div>
       <Collage layout={layout} className="!pt-0">
-        {layout.items.map(({ def, span, align, height }) => {
+        {layout.items.map(({ def, span, align, height, box }) => {
           const W = def.component
           return (
-            <TileSlot key={def.id} id={def.id} span={span} align={align} height={height}>
+            <TileSlot key={def.id} id={def.id} box={box} span={span} align={align} height={height}>
               <W />
             </TileSlot>
           )

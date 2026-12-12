@@ -30,12 +30,12 @@ export default function DashboardPage() {
         <BoardEditor layout={layout} title="Markets" />
       </div>
       <Collage layout={layout} className="!pt-0">
-        {layout.items.map(({ def, span, align, height }) => {
+        {layout.items.map(({ def, span, align, height, box }) => {
           const W = def.component
           return (
             // The reader's width, where they set one, over the component's
             // own — the override mechanism the registry note reserved.
-            <TileSlot key={def.id} id={def.id} span={span} align={align} height={height}>
+            <TileSlot key={def.id} id={def.id} box={box} span={span} align={align} height={height}>
               <W />
             </TileSlot>
           )

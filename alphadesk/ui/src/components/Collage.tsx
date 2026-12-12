@@ -1,43 +1,45 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 import type { LayoutApi, PanelDef } from "@/lib/boardLayout"
-import { STEP_NAME, TILE_PX, bandFor, type TileStep } from "@/lib/tileHeight"
-import { columnWidth, dropAt, spanAt, spanOf, spanWidth, stepAt, type Box, type Drop, type Placed } from "@/lib/boardDrag"
+import { DraftBoxesContext, FreeCanvasContext } from "@/components/terminal"
+import { TILE_PX, bandFor } from "@/lib/tileHeight"
+import {
+  GUTTER, MIN_H, ROW, bottom, materialize, moveBox, resizeBox, rowsFor, settle, toRect, unitW,
+  type Box, type Canvas, type Rect,
+} from "@/lib/boardFree"
 
-/** THE BOARD, DRAGGABLE (2026-12-12, the owner: "in alphaspace from yahoo, we
- * can freely drag and manage the Ui, can we do that here too?").
+/** THE BOARD, ARRANGED BY HAND (2026-12-12, the owner, after showing a screen
+ * recording of Yahoo's AlphaSpace: "we should be able to what I did here to
+ * customize").
  *
- * Three gestures, all ending in the calls the Customize panel already makes,
- * so what is stored (and shared, and synced to the account) does not change:
+ *   * MOVE a tile to any place: drag its header. It goes where the hand puts
+ *     it, a tile in its way is pushed down, and empty space stays empty.
+ *   * RESIZE from any edge or corner: pull it. Width and height are free (to
+ *     the board's 48ths and 10px rows, lib/boardFree), and the edge opposite
+ *     the one you hold stays where it is.
  *
- *   * MOVE — drag a tile by its header. A bar shows where it will land;
- *     releasing puts it there.
- *   * WIDTH — drag the handle on a tile's right edge. It snaps to a column.
- *   * HEIGHT — drag the handle on its bottom edge. It snaps to the nearest of
- *     the five named heights for this screen (the chart's own floor holds).
+ * Others shuffle LIVE while the hand moves, and the result is stored when it
+ * lets go (Escape cancels). A board that has only ever been laid out by the
+ * grid is converted on the first gesture from where its tiles ARE, rounded to
+ * the fine grid, so picking one up moves nothing. Reset in the Customize panel
+ * hands it back to the grid.
  *
- * The corner does both. While a resize is under way a dashed outline shows
- * the size it will have, and the tile itself changes on release: a tile that
- * re-laid itself on every pixel would re-flow its neighbours and, for the
- * chart, re-fit its canvas under the hand.
+ * THE HANDLES LIVE IN THE GUTTER, outside the tile, drawn for the tile under
+ * the pointer only: a tile clips its own edges and its body scrolls, so a
+ * handle inside would sit on the scrollbar, and a board at rest shows none.
  *
- * THE HANDLES LIVE IN THE GUTTER, not on the tile. A tile clips its own
- * edges and its body scrolls, so a handle drawn inside it would sit on the
- * scrollbar. They are drawn for the tile under the pointer only, so a board
- * at rest carries none of them.
- *
- * Desktop only: a mouse and more than 900px, where the grid is twelve columns.
- * Below that the grid is one column and a width means nothing, and on touch a
- * drag is a scroll. Escape cancels a gesture.
+ * Desktop and mouse only for the gestures (over 900px, fine pointer). A board
+ * arranged by hand is DRAWN wherever the screen is wide enough for twelve
+ * columns; below that it is one column, in the order a reader's eye takes
+ * them: top to bottom, then left to right.
  */
-type Layout = Pick<LayoutApi<PanelDef>, "items" | "moveTo" | "setSpan" | "setHeight">
+type Layout = Pick<LayoutApi<PanelDef>, "items" | "free" | "setBoxes">
 
 const INTERACTIVE = 'button, a, input, select, textarea, label, summary, [role="button"], [role="tab"], [role="menuitem"], [contenteditable="true"]'
 const DRAG_FROM = 5
 const EDGE = 64
 
-function useCanArrange(): boolean {
-  const query = "(min-width: 901px) and (pointer: fine)"
+function useMedia(query: string): boolean {
   const [on, setOn] = React.useState(() => typeof window !== "undefined" && window.matchMedia(query).matches)
   React.useEffect(() => {
     const m = window.matchMedia(query)
@@ -45,7 +47,7 @@ function useCanArrange(): boolean {
     f()
     m.addEventListener("change", f)
     return () => m.removeEventListener("change", f)
-  }, [])
+  }, [query])
   return on
 }
 
@@ -57,48 +59,98 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
   return null
 }
 
-type Resizing = { left: number; top: number; width: number; height: number; span: number; step: number; axis: Axis }
-type Axis = "w" | "h" | "wh"
-type Moving = { x: number; y: number; label: string; drop: Drop; tiles: Placed[]; gap: number }
+const CURSOR: Record<string, string> = { n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", ne: "nesw-resize", sw: "nesw-resize", nw: "nwse-resize", se: "nwse-resize" }
 
 export function Collage({ layout, className, children }: {
   layout: Layout
   className?: string
   children: React.ReactNode
 }) {
-  const enabled = useCanArrange()
+  const wide = useMedia("(min-width: 901px)")
+  const canDrag = useMedia("(min-width: 901px) and (pointer: fine)")
   const ref = React.useRef<HTMLDivElement>(null)
   const busy = React.useRef(false)
   const layoutRef = React.useRef(layout)
   layoutRef.current = layout
-  const [hot, setHot] = React.useState<{ id: string; box: Box } | null>(null)
-  const [resizing, setResizing] = React.useState<Resizing | null>(null)
-  const [moving, setMoving] = React.useState<Moving | null>(null)
+  const [canvas, setCanvas] = React.useState<Canvas | null>(null)
+  const [hot, setHot] = React.useState<{ id: string; box: Rect } | null>(null)
+  const [draft, setDraft] = React.useState<Record<string, Box> | null>(null)
+  const [active, setActive] = React.useState<{ id: string; resizing: boolean } | null>(null)
+  const [settling, setSettling] = React.useState(false)
+
+  const read = (): Canvas | null => {
+    const el = ref.current
+    if (!el) return null
+    const cs = getComputedStyle(el)
+    return {
+      width: el.clientWidth,
+      pad: parseFloat(cs.paddingLeft) || GUTTER,
+      gap: parseFloat(cs.columnGap) || GUTTER,
+      padTop: parseFloat(cs.paddingTop) || 0,
+    }
+  }
+  React.useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () => {
+      const next = read()
+      if (!next) return
+      setCanvas(c => (c && c.width === next.width && c.pad === next.pad && c.gap === next.gap && c.padTop === next.padTop ? c : next))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   const board = () => ref.current!.getBoundingClientRect()
   const tileEl = (id: string) =>
     ref.current?.querySelector<HTMLElement>(`[data-slot="widget"][data-tile-id="${CSS.escape(id)}"]`) ?? null
-  const boxOf = (el: Element): Box => {
+  const rectOf = (el: Element): Rect => {
     const r = el.getBoundingClientRect(), b = board()
     return { left: r.left - b.left, top: r.top - b.top, width: r.width, height: r.height }
   }
-  const grid = () => {
-    const cs = getComputedStyle(ref.current!)
-    const gap = parseFloat(cs.columnGap) || 20
-    const pad = parseFloat(cs.paddingLeft) || 20
-    return { gap, colW: columnWidth(board().width, pad, gap) }
-  }
+
+  // THE BOARD AS IT WILL BE DRAWN. A tile placed by hand is drawn by its box
+  // on any screen wide enough for the grid's twelve columns; a gesture draws
+  // the whole board by box from its first move, even one the grid laid out.
+  const shown = wide && canvas && (layout.free || draft) ? canvas : null
+  const boxes: Record<string, Box> = React.useMemo(() => {
+    if (draft) return draft
+    const b: Record<string, Box> = {}
+    for (const i of layout.items) if (i.box) b[i.def.id] = i.box
+    return b
+  }, [draft, layout.items])
+
+  // A committed drag is held on screen until the layout has caught up with it,
+  // so the tiles do not flash back to where they were for a frame.
+  React.useEffect(() => {
+    if (!settling || !draft) return
+    const same = layout.items.length > 0 && layout.items.every(i => {
+      const d = draft[i.def.id]
+      return !d || (i.box && i.box.x === d.x && i.box.y === d.y && i.box.w === d.w && i.box.h === d.h)
+    })
+    if (same) { setSettling(false); setDraft(null) }
+  }, [settling, draft, layout.items])
+  React.useEffect(() => {
+    if (!settling) return
+    const t = setTimeout(() => { setSettling(false); setDraft(null) }, 1200)
+    return () => clearTimeout(t)
+  }, [settling])
 
   /** Follow the pointer until it is released, cancelled or Escape is pressed;
    * scroll the page while it is near the top or bottom edge, so a tile can be
-   * carried down a long board. */
-  const track = (cursor: string, step: (p: { clientX: number; clientY: number }) => void,
+   * carried down a long board. `step` gets the pointer and how far the page
+   * has scrolled since the gesture began. */
+  const track = (cursor: string, step: (p: { clientX: number; clientY: number }, scrolled: number) => void,
                  up: () => void, cancel: () => void) => {
     busy.current = true
     document.body.classList.add("board-gesture")
     document.body.style.cursor = cursor
     const last = { clientX: 0, clientY: 0 }
     const sp = scrollParent(ref.current)
+    const at = () => (sp ? sp.scrollTop : window.scrollY)
+    const at0 = at()
     let raf = 0
     const loop = () => {
       const r = sp ? sp.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
@@ -109,11 +161,11 @@ export function Collage({ layout, className, children }: {
       if (dy) {
         if (sp) sp.scrollTop += dy
         else window.scrollBy(0, dy)
-        step(last)
+        step(last, at() - at0)
       }
       raf = requestAnimationFrame(loop)
     }
-    const onMove = (e: PointerEvent) => { last.clientX = e.clientX; last.clientY = e.clientY; step(e) }
+    const onMove = (e: PointerEvent) => { last.clientX = e.clientX; last.clientY = e.clientY; step(e, at() - at0) }
     const done = () => {
       cancelAnimationFrame(raf)
       window.removeEventListener("pointermove", onMove)
@@ -134,100 +186,105 @@ export function Collage({ layout, className, children }: {
     raf = requestAnimationFrame(loop)
   }
 
+  /** The board's boxes as a gesture starts: the stored ones, or — for a board
+   * the grid laid out — where each tile is now, converted. */
+  const begin = () => {
+    const c = read()
+    if (!c) return null
+    const items = layoutRef.current.items
+    const order = items.map(i => i.def.id)
+    const band = bandFor(window.innerWidth, window.innerHeight)
+    const minH: Record<string, number> = {}
+    for (const i of items) minH[i.def.id] = i.def.minStep != null ? rowsFor(TILE_PX[band][i.def.minStep], c.gap) : MIN_H
+    let base: Record<string, Box>
+    if (layoutRef.current.free) {
+      base = {}
+      for (const i of items) if (i.box) base[i.def.id] = i.box
+    } else {
+      base = materialize(items.map(i => {
+        const el = tileEl(i.def.id)
+        return { id: i.def.id, rect: el ? rectOf(el) : null }
+      }), c, minH)
+    }
+    return { c, order, minH, base }
+  }
+
+  /** One gesture, either kind: `shape` turns the hand's distance, in board
+   * units, into the tile's new box. */
+  const gesture = (id: string, cursor: string, resizing: boolean, start: { x: number; y: number }, threshold: number,
+                   shape: (b: Box, dx: number, dy: number, minH: number) => Box) => {
+    let g: ReturnType<typeof begin> = null
+    let latest: Record<string, Box> | null = null
+    const end = () => {
+      tileEl(id)?.removeAttribute("data-dragging")
+      setActive(null)
+      setDraft(null)
+      setSettling(false)
+    }
+    track(cursor, ({ clientX, clientY }, scrolled) => {
+      if (!g) {
+        if (Math.hypot(clientX - start.x, clientY - start.y) < threshold) return
+        g = begin()
+        if (!g) return
+        setHot(null)
+        setActive({ id, resizing })
+        tileEl(id)?.setAttribute("data-dragging", "")
+      }
+      const u = unitW(g.c)
+      const dx = Math.round((clientX - start.x) / u)
+      const dy = Math.round((clientY - start.y + scrolled) / ROW)
+      const next = shape(g.base[id], dx, dy, g.minH[id])
+      latest = settle({ ...g.base, [id]: next }, g.order, id)
+      setDraft(latest)
+    }, () => {
+      if (g && latest) {
+        tileEl(id)?.removeAttribute("data-dragging")
+        setActive(null)
+        setSettling(true)
+        layoutRef.current.setBoxes(latest)
+      } else end()
+    }, end)
+  }
+
   /** MOVE: a press on a tile's header, anywhere that is not a control. */
   const onPointerDown = (e: React.PointerEvent) => {
-    if (!enabled || busy.current || e.button !== 0 || e.ctrlKey || e.pointerType === "touch") return
+    if (!canDrag || busy.current || e.button !== 0 || e.ctrlKey || e.pointerType === "touch") return
     const t = e.target as Element
     if (t.closest(INTERACTIVE)) return
     const header = t.closest('[data-slot="widget-header"]')
     const tile = header?.closest<HTMLElement>("[data-tile-id]")
     if (!header || !tile) return
-    const id = tile.dataset.tileId!
-    const label = header.querySelector("h2")?.textContent?.trim() || id
-    const sx = e.clientX, sy = e.clientY
-    let started = false
-    let tiles: Placed[] = []
-    let drop: Drop = { to: -1, at: null }
-    let gap = 20
-    const settle = () => {
-      tileEl(id)?.removeAttribute("data-dragging")
-      setMoving(null)
-    }
-    track("grabbing", ({ clientX, clientY }) => {
-      if (!started) {
-        if (Math.hypot(clientX - sx, clientY - sy) < DRAG_FROM) return
-        started = true
-        setHot(null)
-        gap = grid().gap
-        tiles = layoutRef.current.items.map(({ def }) => {
-          const el = tileEl(def.id)
-          return el ? { id: def.id, ...boxOf(el) } : { id: def.id, left: 0, top: 0, width: 0, height: 0 }
-        })
-        tileEl(id)?.setAttribute("data-dragging", "")
-      }
-      const b = board()
-      drop = dropAt(tiles, id, clientX - b.left, clientY - b.top, b.width)
-      setMoving({ x: clientX, y: clientY, label, drop, tiles, gap })
-    }, () => {
-      const moved = started && drop.at !== null
-      settle()
-      if (moved) layoutRef.current.moveTo(id, drop.to)
-    }, settle)
+    gesture(tile.dataset.tileId!, "grabbing", false, { x: e.clientX, y: e.clientY }, DRAG_FROM,
+      (b, dx, dy, minH) => moveBox(b, dx, dy, minH))
   }
 
-  /** WIDTH, HEIGHT or both: a press on one of the handles. */
-  const startResize = (e: React.PointerEvent, axis: Axis) => {
+  /** RESIZE: a press on one of the handles. */
+  const startResize = (e: React.PointerEvent, edge: string) => {
     if (!hot || busy.current || e.button !== 0) return
     e.preventDefault()
-    const id = hot.id
-    const el = tileEl(id)
-    const item = layoutRef.current.items.find(i => i.def.id === id)
-    if (!el || !item) return
-    const box = boxOf(el)
-    const { gap, colW } = grid()
-    const px = TILE_PX[bandFor(window.innerWidth, window.innerHeight)]
-    const floor = item.def.minStep ?? 0
-    const nowSpan = spanOf(box.width, colW, gap)
-    const nowStep = item.height
-    let span = nowSpan, step: number = nowStep
-    const show = () => setResizing({
-      left: box.left, top: box.top, span, step, axis,
-      width: axis === "h" ? box.width : spanWidth(span, colW, gap),
-      height: axis === "w" ? box.height : px[step as TileStep],
-    })
-    setHot(null)
-    show()
-    track(axis === "w" ? "ew-resize" : axis === "h" ? "ns-resize" : "nwse-resize", ({ clientX, clientY }) => {
-      const b = board()
-      if (axis !== "h") span = spanAt(clientX - b.left, box.left, colW, gap)
-      if (axis !== "w") step = stepAt(clientY - b.top, box.top, px, floor)
-      show()
-    }, () => {
-      setResizing(null)
-      if (span !== nowSpan) layoutRef.current.setSpan(id, span)
-      if (step !== nowStep) layoutRef.current.setHeight(id, step as 0 | 1 | 2 | 3 | 4)
-    }, () => setResizing(null))
+    gesture(hot.id, CURSOR[edge], true, { x: e.clientX, y: e.clientY }, 0,
+      (b, dx, dy, minH) => resizeBox(b, edge, dx, dy, minH))
   }
 
   /** WHICH TILE THE HANDLES BELONG TO: the one under the pointer. The
    * handles carry the tile's id too, so moving onto one keeps it. */
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!enabled || busy.current) return
+    if (!canDrag || busy.current) return
     const id = (e.target as Element).closest<HTMLElement>("[data-tile-id]")?.dataset.tileId ?? null
     if (!id) { if (hot) setHot(null); return }
     if (hot?.id === id) return
     const el = tileEl(id)
-    if (el) setHot({ id, box: boxOf(el) })
+    if (el) setHot({ id, box: rectOf(el) })
   }
 
   // A tile that changes size while its handles are showing (rows landing in a
-  // movers table) takes them with it.
+  // movers table, or a neighbour's drag) takes them with it.
   const hotId = hot?.id
   React.useEffect(() => {
     if (!hotId || !ref.current) return
     const el = tileEl(hotId)
     if (!el) return
-    const follow = () => setHot(h => (h && h.id === hotId ? { id: hotId, box: boxOf(el) } : h))
+    const follow = () => setHot(h => (h && h.id === hotId ? { id: hotId, box: rectOf(el) } : h))
     const ro = new ResizeObserver(follow)
     ro.observe(el)
     ro.observe(ref.current)
@@ -235,74 +292,68 @@ export function Collage({ layout, className, children }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hotId])
 
-  const item = hot ? layoutRef.current.items.find(i => i.def.id === hot.id) : null
-  const aligned = !!item?.align
-  const label = resizing
-    ? [resizing.axis !== "h" ? `${resizing.span} of 12 columns` : "", resizing.axis !== "w" ? STEP_NAME[resizing.step as TileStep] : ""]
-        .filter(Boolean).join(" · ")
-    : ""
-  const bar = (() => {
-    if (!moving?.drop.at) return null
-    const t = moving.tiles.find(x => x.id === moving.drop.at!.id)
-    if (!t) return null
-    const { side, axis } = moving.drop.at
-    const off = moving.gap / 2 + 2
-    return axis === "x"
-      ? { left: side === "before" ? t.left - off : t.left + t.width + off - 4, top: t.top, width: 4, height: t.height }
-      : { left: t.left, top: side === "before" ? t.top - off : t.top + t.height + off - 4, width: t.width, height: 4 }
-  })()
+  // The canvas is as tall as its lowest tile plus room to pull one lower.
+  const rows = bottom(boxes)
+  const style = shown ? { height: (shown.padTop ?? 0) + rows * ROW + 40 } : undefined
+  const tip = active?.resizing && shown && draft?.[active.id] ? toRect(draft[active.id], shown) : null
 
   return (
-    <div
-      ref={ref}
-      data-drag={enabled ? "" : undefined}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerLeave={() => { if (!busy.current) setHot(null) }}
-      className={cn("collage relative", className)}
-    >
-      {children}
-      {enabled && hot && !resizing && !moving && (
-        <>
-          {!aligned && (
-            <Handle id={hot.id} cursor="cursor-ew-resize" onDown={e => startResize(e, "w")} pill="h-11 w-1"
-                    style={{ left: hot.box.left + hot.box.width, top: hot.box.top + 16, width: 12, height: Math.max(28, hot.box.height - 32) }} />
+    <FreeCanvasContext.Provider value={shown}>
+      <DraftBoxesContext.Provider value={draft}>
+        <div
+          ref={ref}
+          data-drag={canDrag ? "" : undefined}
+          data-free={shown ? "" : undefined}
+          data-gesture={active ? "" : undefined}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerLeave={() => { if (!busy.current) setHot(null) }}
+          style={style}
+          className={cn("collage relative", className)}
+        >
+          {children}
+          {canDrag && hot && !active && (
+            <>
+              {(["e", "w"] as const).map(edge => (
+                <Handle key={edge} id={hot.id} edge={edge} onDown={startResize} pill="h-11 w-1"
+                        style={{ left: edge === "e" ? hot.box.left + hot.box.width : hot.box.left - 12, top: hot.box.top + 16, width: 12, height: Math.max(28, hot.box.height - 32) }} />
+              ))}
+              {(["n", "s"] as const).map(edge => (
+                <Handle key={edge} id={hot.id} edge={edge} onDown={startResize} pill="h-1 w-11"
+                        style={{ left: hot.box.left + 16, top: edge === "s" ? hot.box.top + hot.box.height : hot.box.top - 12, width: Math.max(28, hot.box.width - 32), height: 12 }} />
+              ))}
+              {(["ne", "nw", "se", "sw"] as const).map(edge => (
+                <Handle key={edge} id={hot.id} edge={edge} onDown={startResize} pill="size-2"
+                        style={{
+                          left: edge.includes("e") ? hot.box.left + hot.box.width : hot.box.left - 14,
+                          top: edge.includes("s") ? hot.box.top + hot.box.height : hot.box.top - 14,
+                          width: 14, height: 14,
+                        }} />
+              ))}
+            </>
           )}
-          <Handle id={hot.id} cursor="cursor-ns-resize" onDown={e => startResize(e, "h")} pill="h-1 w-11"
-                  style={{ left: hot.box.left + 16, top: hot.box.top + hot.box.height, width: Math.max(28, hot.box.width - 32), height: 12 }} />
-          {!aligned && (
-            <Handle id={hot.id} cursor="cursor-nwse-resize" onDown={e => startResize(e, "wh")} pill="size-2"
-                    style={{ left: hot.box.left + hot.box.width, top: hot.box.top + hot.box.height, width: 14, height: 14 }} />
+          {tip && (
+            <span className="pointer-events-none absolute z-30 rounded-md bg-foreground px-2 py-1 text-label font-semibold tabular-nums text-background"
+                  style={{ left: tip.left + tip.width - 8, top: tip.top + tip.height - 8, transform: "translate(-100%, -100%)" }}>
+              {Math.round(tip.width)} × {Math.round(tip.height)}
+            </span>
           )}
-        </>
-      )}
-      {resizing && (
-        <div className="pointer-events-none absolute z-30 rounded-lg border-2 border-dashed border-foreground/50 bg-foreground/5"
-             style={{ left: resizing.left, top: resizing.top, width: resizing.width, height: resizing.height }}>
-          <span className="absolute bottom-2 right-2 rounded-md bg-foreground px-2 py-1 text-label font-semibold text-background">{label}</span>
         </div>
-      )}
-      {bar && <div className="pointer-events-none absolute z-30 rounded-full bg-foreground/70" style={bar} />}
-      {moving && (
-        <div className="pointer-events-none fixed z-[60] rounded-md border border-card-border bg-card px-3 py-1.5 text-caption font-semibold text-foreground shadow-card"
-             style={{ left: moving.x + 14, top: moving.y + 14 }}>
-          {moving.label}
-        </div>
-      )}
-    </div>
+      </DraftBoxesContext.Provider>
+    </FreeCanvasContext.Provider>
   )
 }
 
-function Handle({ id, cursor, pill, style, onDown }: {
+function Handle({ id, edge, pill, style, onDown }: {
   id: string
-  cursor: string
+  edge: string
   pill: string
   style: React.CSSProperties
-  onDown: (e: React.PointerEvent) => void
+  onDown: (e: React.PointerEvent, edge: string) => void
 }) {
   return (
-    <div data-tile-id={id} onPointerDown={onDown} style={style}
-         className={cn("group absolute z-30 flex items-center justify-center", cursor)}>
+    <div data-tile-id={id} onPointerDown={e => onDown(e, edge)} style={{ ...style, cursor: CURSOR[edge] }}
+         className="group absolute z-30 flex items-center justify-center">
       <span className={cn("block rounded-full bg-foreground/30 transition-colors group-hover:bg-foreground/70", pill)} />
     </div>
   )

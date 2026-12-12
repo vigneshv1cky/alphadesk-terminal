@@ -47,10 +47,12 @@ export function ComposedBoard({ page, panels, before, title }: {
       <div className="px-4 pt-2">
         <BoardEditor layout={layout} title={title ?? PAGE_TITLES[page]} />
       </div>
+      {/* Above the board, not in it: tiles placed by hand are positioned from
+          the board's own top edge, and a form in the grid would sit under them. */}
+      {before && <div className="px-5 pb-5">{before}</div>}
       <Collage layout={layout} className="!pt-0">
-        {before}
-        {layout.items.map(({ def, span, align, height }) => (
-          <TileSlot key={def.id} id={def.id} span={span} align={align} height={height}>
+        {layout.items.map(({ def, span, align, height, box }) => (
+          <TileSlot key={def.id} id={def.id} box={box} span={span} align={align} height={height}>
             {def.node}
           </TileSlot>
         ))}

@@ -16,6 +16,8 @@
 
 /** Where a tile narrower than the row sits in it (2026-09-18): left is the
  * grid's own flow and is not written; `@c` centres it, `@r` puts it right. */
+import { COLS, MIN_H, MIN_W, type Box } from "./boardFree.ts"
+
 export type TileAlign = "center" | "right"
 
 /** HOW TALL A TILE IS (2026-09-29, the owner: "include height customization
@@ -50,6 +52,10 @@ export type LayoutEntry = {
   span: number | null
   align?: TileAlign | null
   height?: TileHeight | null
+  /** WHERE A FREELY ARRANGED TILE IS (2026-12-12, lib/boardFree): a box on the
+   * 48-column board, written `id=x.y.w.h`. A tile with one ignores its span,
+   * place and height; a board with none is the flow it has always been. */
+  box?: Box | null
 }
 
 export type LayoutPanel = { id: string; optIn?: boolean }
@@ -63,6 +69,19 @@ export type LayoutPanel = { id: string; optIn?: boolean }
  * deployment with more of them, and the tile's own default is a better answer
  * than the nearest one we happen to have. */
 function parseEntry(s: string): LayoutEntry | null {
+  const eq = s.indexOf("=")
+  if (eq > 0) {
+    // A free box, or nothing: four whole numbers that fit the board. One that
+    // does not is a link from a build with another board, and the tile is
+    // better laid out by the flow than clamped to a guess.
+    const id = s.slice(0, eq).trim()
+    const n = s.slice(eq + 1).split(".").map(v => (/^\d+$/.test(v) ? parseInt(v, 10) : NaN))
+    if (id && n.length === 4 && n.every(Number.isFinite)) {
+      const [x, y, w, h] = n
+      if (w >= MIN_W && w <= COLS && x + w <= COLS && h >= MIN_H) return { id, span: null, box: { x, y, w, h } }
+    }
+    return id ? { id, span: null } : null
+  }
   const [rest, rawHeight] = s.trim().split("~")
   const [body, at] = rest.split("@")
   const [id, rawSpan] = body.split(":")
@@ -131,8 +150,9 @@ export function resolveLayout(raw: string, all: LayoutPanel[], addNew: boolean):
 export function serializeLayout(
   visible: LayoutEntry[], all: LayoutPanel[], recordHidden: boolean, keep: Set<string> = new Set(),
 ): string {
-  const parts = visible.map(e =>
-    `${e.span ? `${e.id}:${e.span}` : e.id}`
+  const parts = visible.map(e => e.box
+    ? `${e.id}=${e.box.x}.${e.box.y}.${e.box.w}.${e.box.h}`
+    : `${e.span ? `${e.id}:${e.span}` : e.id}`
     + `${e.align === "center" ? "@c" : e.align === "right" ? "@r" : ""}`
     // `!= null`: Extra small is step 0, and truthiness dropped it silently.
     + `${e.height != null ? `~${e.height}` : ""}`)
@@ -162,7 +182,7 @@ export function withdrawDefaults(page: string, raw: string, at: string): string 
   const gone = (WITHDRAWN_DEFAULTS[page] || []).filter(w => !at || at < w.before).map(w => w.id)
   if (!raw || !gone.length) return raw
   return raw.split(",").filter(part => {
-    const id = part.replace(/^-/, "").split(/[:@~]/)[0]
+    const id = part.replace(/^-/, "").split(/[:@~=]/)[0]
     return !gone.includes(id)
   }).join(",")
 }

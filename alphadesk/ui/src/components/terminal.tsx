@@ -2,6 +2,7 @@ import * as React from "react"
 import { createPortal } from "react-dom"
 import { cn } from "@/lib/utils"
 import { LARGEST_STEP, TILE_PX, bandFor, stepFor, type ScreenBand } from "@/lib/tileHeight"
+import { toRect, type Box, type Canvas, type Rect } from "@/lib/boardFree"
 import { useModalFocus, usePopoverFocus } from "@/lib/focus"
 
 /** The terminal primitives — hand-rolled, dependency-free replacements for
@@ -172,6 +173,17 @@ export const HeightOverride = React.createContext<number | null>(null)
  * widget clears it for everything inside, so a panel built of panels is one
  * tile, not several. Null off a board, where nothing can be dragged. */
 export const TileIdContext = React.createContext<string | null>(null)
+/** A BOARD ARRANGED FREELY (2026-12-12, lib/boardFree, components/Collage).
+ * The board's measure, set only while its tiles are placed by box; null is the
+ * grid, and a tile then lays itself out as it always did. */
+export const FreeCanvasContext = React.createContext<Canvas | null>(null)
+/** The boxes of a drag in progress, by tile id: what the board would be if
+ * the hand let go now. Null outside a gesture. */
+export const DraftBoxesContext = React.createContext<Record<string, Box> | null>(null)
+/** WHERE A FREELY PLACED TILE IS, in pixels on its board. It sizes itself to
+ * exactly this, header and border included, as a stepped tile does to its
+ * step; null means the grid places it. */
+export const TileRectContext = React.createContext<Rect | null>(null)
 
 /** WHICH SCREEN BAND THIS WINDOW IS IN, re-read when the window changes
  * (2026-09-29). The table and the banding rule are pure and live in
@@ -197,21 +209,33 @@ export function useScreenBand(): ScreenBand {
 }
 
 /** A board slot: the reader's width, place and height for the tile inside. */
-export function TileSlot({ id, span, align, height, children }: {
+export function TileSlot({ id, box, span, align, height, children }: {
   /** The panel's id, so the board can drag and resize it (components/Collage). */
   id?: string
+  /** Its place on a freely arranged board, if it has one. */
+  box?: Box | null
   span: number | null
   align?: "center" | "right" | null
   height?: number | null
   children: React.ReactNode
 }) {
+  const canvas = React.useContext(FreeCanvasContext)
+  const draft = React.useContext(DraftBoxesContext)
+  const b = (id && draft?.[id]) || box || null
+  const rect = React.useMemo(
+    () => (canvas && b ? toRect(b, canvas) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canvas, b?.x, b?.y, b?.w, b?.h],
+  )
   return (
     <TileIdContext.Provider value={id ?? null}>
-      <SpanOverride.Provider value={span}>
-        <AlignOverride.Provider value={align ?? null}>
-          <HeightOverride.Provider value={height ?? null}>{children}</HeightOverride.Provider>
-        </AlignOverride.Provider>
-      </SpanOverride.Provider>
+      <TileRectContext.Provider value={rect}>
+        <SpanOverride.Provider value={span}>
+          <AlignOverride.Provider value={align ?? null}>
+            <HeightOverride.Provider value={height ?? null}>{children}</HeightOverride.Provider>
+          </AlignOverride.Provider>
+        </SpanOverride.Provider>
+      </TileRectContext.Provider>
     </TileIdContext.Provider>
   )
 }
@@ -294,6 +318,7 @@ export function Widget({
 
   const overrideSpan = React.useContext(SpanOverride)
   const tileId = React.useContext(TileIdContext)
+  const rect = React.useContext(TileRectContext)
   const align = React.useContext(AlignOverride)
   // THE READER'S HEIGHT WINS OVER THE TILE'S OWN, exactly as their width
   // does: the component keeps declaring a sensible default and the board's
@@ -340,9 +365,14 @@ export function Widget({
   // A tile that owns its height (the chart, which must show its toolbar and
   // range row whole and so cannot live in a scroller) is handed nothing here
   // and reads the same band itself.
-  const stepPx = overrideHeight != null && !ownHeight
-    ? TILE_PX[band][stepFor(overrideHeight)]
-    : null
+  // A FREELY PLACED TILE IS EXACTLY THE RECTANGLE IT WAS GIVEN (2026-12-12),
+  // which stands where a step's pixels stood: the same "be this size, and the
+  // body takes what is left" rule, with the reader's number for the size.
+  const stepPx = rect && !ownHeight
+    ? Math.round(rect.height)
+    : overrideHeight != null && !ownHeight
+      ? TILE_PX[band][stepFor(overrideHeight)]
+      : null
   // `fit` is the LARGEST size for this screen — the pages that ask for it
   // (News, Filings, Posts) are single panels meant to fill the screen, and
   // with no Fill step left that is what the largest size means. Still a
@@ -423,6 +453,11 @@ export function Widget({
             : minBody
               ? { minHeight: `${minBody + HEADER_H + (toolbar ? TOOLBAR_H : 0)}px` }
               : {}),
+        // Placed by box: out of the grid, at its own place and size.
+        ...(rect
+          ? { gridColumn: undefined, minHeight: undefined, position: "absolute" as const,
+              left: rect.left, top: rect.top, width: rect.width, height: Math.round(rect.height) }
+          : {}),
       }}
       className={cn(
         "flex min-w-0 flex-col overflow-hidden border border-card-border bg-card shadow-card",
