@@ -1,4 +1,5 @@
 import * as React from "react"
+import { ChevronsLeftRight, ChevronsUpDown } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { LayoutApi, PanelDef } from "@/lib/boardLayout"
 import { DraftBoxesContext, FreeCanvasContext } from "@/components/terminal"
@@ -314,16 +315,28 @@ export function Collage({ layout, className, children }: {
           {children}
           {canDrag && hot && !active && (
             <>
+              {/* The tile under the pointer is outlined, as AlphaSpace outlines
+                  the panel in hand. */}
+              <div className="pointer-events-none absolute z-20 rounded-lg border border-foreground/25"
+                   style={{ left: hot.box.left - 1, top: hot.box.top - 1, width: hot.box.width + 2, height: hot.box.height + 2 }} />
+              {/* A BUTTON ON EACH EDGE, NOT DOTS (2026-12-12, the owner: "dont
+                  like the 4 dots in 4 corners, alphaspace had a button kind of
+                  thing"). A small control with chevrons at the middle of every
+                  edge, in the gutter so it never covers the tile; the whole
+                  length of the edge grabs too. The corners grab as well, with
+                  nothing drawn: the cursor says what they do. */}
               {(["e", "w"] as const).map(edge => (
-                <Handle key={edge} id={hot.id} edge={edge} onDown={startResize} pill="h-11 w-1"
-                        style={{ left: edge === "e" ? hot.box.left + hot.box.width : hot.box.left - 12, top: hot.box.top + 16, width: 12, height: Math.max(28, hot.box.height - 32) }} />
+                <Handle key={edge} id={hot.id} edge={edge} onDown={startResize}
+                        icon={<ChevronsLeftRight className="size-3" aria-hidden="true" />} button="h-7 w-3.5"
+                        style={{ left: edge === "e" ? hot.box.left + hot.box.width + 1 : hot.box.left - 19, top: hot.box.top + 16, width: 18, height: Math.max(28, hot.box.height - 32) }} />
               ))}
               {(["n", "s"] as const).map(edge => (
-                <Handle key={edge} id={hot.id} edge={edge} onDown={startResize} pill="h-1 w-11"
-                        style={{ left: hot.box.left + 16, top: edge === "s" ? hot.box.top + hot.box.height : hot.box.top - 12, width: Math.max(28, hot.box.width - 32), height: 12 }} />
+                <Handle key={edge} id={hot.id} edge={edge} onDown={startResize}
+                        icon={<ChevronsUpDown className="size-3" aria-hidden="true" />} button="h-3.5 w-7"
+                        style={{ left: hot.box.left + 16, top: edge === "s" ? hot.box.top + hot.box.height + 1 : hot.box.top - 19, width: Math.max(28, hot.box.width - 32), height: 18 }} />
               ))}
               {(["ne", "nw", "se", "sw"] as const).map(edge => (
-                <Handle key={edge} id={hot.id} edge={edge} onDown={startResize} pill="size-2"
+                <Handle key={edge} id={hot.id} edge={edge} onDown={startResize}
                         style={{
                           left: edge.includes("e") ? hot.box.left + hot.box.width : hot.box.left - 14,
                           top: edge.includes("s") ? hot.box.top + hot.box.height : hot.box.top - 14,
@@ -344,17 +357,25 @@ export function Collage({ layout, className, children }: {
   )
 }
 
-function Handle({ id, edge, pill, style, onDown }: {
+function Handle({ id, edge, icon, button, style, onDown }: {
   id: string
   edge: string
-  pill: string
+  /** What is drawn at the middle of the edge; nothing for a corner. */
+  icon?: React.ReactNode
+  button?: string
   style: React.CSSProperties
   onDown: (e: React.PointerEvent, edge: string) => void
 }) {
   return (
     <div data-tile-id={id} onPointerDown={e => onDown(e, edge)} style={{ ...style, cursor: CURSOR[edge] }}
          className="group absolute z-30 flex items-center justify-center">
-      <span className={cn("block rounded-full bg-foreground/30 transition-colors group-hover:bg-foreground/70", pill)} />
+      {icon && (
+        <span className={cn(
+          "flex items-center justify-center rounded-md border border-card-border bg-card text-muted-foreground shadow-card",
+          "transition-colors group-hover:border-foreground/40 group-hover:text-foreground", button)}>
+          {icon}
+        </span>
+      )}
     </div>
   )
 }
