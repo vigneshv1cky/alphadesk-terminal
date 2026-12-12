@@ -281,14 +281,6 @@ export interface EarningsFindReport {
   earlier_release_form?: string | null
   announcement?: EarningsAnnouncement | null
 }
-/** The left rail's three numbers, and the board's story identities — what
- * the rail needs and nothing more (2026-09-16). */
-export interface Rail {
-  news_symbols: number
-  earnings_calls: number | null
-  stories: { article_id: string; tickers: string[]; published_at: string | null }[]
-}
-
 export interface EarningsFind {
   symbol: string
   company_name: string | null
@@ -1598,8 +1590,6 @@ export const api = {
       // The server reaches further back until one page covers it, so a
       // zoomed-out chart fills in a step rather than creeping.
       (before && need ? `&need=${Math.round(need)}` : "")),
-  rail: (symbols: string[]) =>
-    get<Rail>(`/api/rail${symbols.length ? `?symbols=${encodeURIComponent(symbols.join(","))}` : ""}`),
   news: () => get<{ articles: NewsArticle[] }>("/api/news"),
   /** One story with its full text where the reader's feed delivers it, or
    * read from the linked page when switched on. Query form carries IDs that

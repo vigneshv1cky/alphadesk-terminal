@@ -7,7 +7,7 @@ import { HeadlineTickers } from "@/components/HeadlineTickers"
 import { NewsReader } from "@/components/NewsReader"
 import { on, api, type NewsArticle } from "@/lib/api"
 import { useBoardSymbols } from "@/lib/boardSymbols"
-import { boardStories, markSeen } from "@/lib/newsSeen"
+import { boardStories } from "@/lib/newsSeen"
 import { useNews } from "@/lib/queries"
 import { vendorLabel } from "@/lib/vendors"
 import { storyKind, KIND_LABEL, type StoryKind } from "@/lib/newsKind"
@@ -274,8 +274,7 @@ export default function NewsPage() {
   // used to carry a red "New" mark as well when published since the last visit
   // (2026-09-15); that was REMOVED 2026-12-12 (the owner: "remove this, we have
   // filter for that anyways" — the On my board filter is the way to see them).
-  // The visit mark still moves to now whenever the list changes, so the
-  // rail's count clears here.
+  // The rail's "N new" went with it (2026-12-12), so nothing records visits.
   const board = useMemo(() => boardStories(articles, boardSymbols, null), [articles, boardSymbols])
 
   // One request serves the counts here, the list when a filings scope is
@@ -308,7 +307,6 @@ export default function NewsPage() {
     },
   ]
 
-  useEffect(() => { if (data) markSeen() }, [data])
   const closeStory = () => {
     const next = new URLSearchParams(params)
     next.delete("article")

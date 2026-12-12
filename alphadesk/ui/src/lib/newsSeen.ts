@@ -1,13 +1,11 @@
-import { useSyncExternalStore } from "react"
-
-/** New stories about the board's stocks (2026-09-15).
+/** The News page's board stories (2026-09-15).
  *
- * "New" is relative to when this browser last had the News page open: a
- * per-viewer convenience, so it lives in this browser's storage and simply
- * starts over where storage is unavailable. The rail counts stories naming a
- * board chip published since then; the News page marks them while it is open
- * and moves the mark forward. Pure helpers are separate from the storage so
- * they are tested without a browser. */
+ * It once also told which of them were "new" since this browser last had the
+ * page open, marked them on the page and counted them in the rail. All of
+ * that went on 2026-12-12 at the owner's word ("remove this, we have filter
+ * for that anyways"); what stays is which stories name a stock on the board,
+ * for the accent bar and the On my board filter. `since` is kept so the
+ * comparison is still pure and tested without a browser. */
 
 export type Story = { article_id: string; published_at: string | null; tickers: string[] }
 
@@ -23,27 +21,4 @@ export function boardStories(stories: Story[], symbols: string[], since: string 
     if (Number.isFinite(cut) && s.published_at && Date.parse(s.published_at) > cut) fresh.add(s.article_id)
   }
   return { onBoard, fresh }
-}
-
-const KEY = "alphadesk.news.seen"
-const EVENT = "alphadesk-news-seen"
-
-export function readSeen(): string | null {
-  try { return localStorage.getItem(KEY) } catch { return null }
-}
-
-/** Move the mark to `iso` (now by default) and tell every surface. */
-export function markSeen(iso: string = new Date().toISOString()): void {
-  try { localStorage.setItem(KEY, iso) } catch { /* private mode: nothing is remembered */ }
-  window.dispatchEvent(new Event(EVENT))
-}
-
-function subscribe(fn: () => void) {
-  window.addEventListener(EVENT, fn)
-  window.addEventListener("storage", fn)
-  return () => { window.removeEventListener(EVENT, fn); window.removeEventListener("storage", fn) }
-}
-
-export function useNewsSeen(): string | null {
-  return useSyncExternalStore(subscribe, readSeen, () => null)
 }
