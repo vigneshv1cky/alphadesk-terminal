@@ -512,3 +512,50 @@ def test_poll_user_skips_symbol_only_scraped_feeds_and_preserves_errors(store, m
     monkeypatch.setattr(news, "_user_news_provider", lambda *a, **k: fv)
     assert news.poll_user(uid, datetime.now(timezone.utc) - timedelta(hours=1)) == 0
     assert news.feed_problem(uid, "finviz") is not None, "no-op market poll must not wipe watch-list error"
+
+
+def test_a_story_the_cache_showed_late_is_still_asked_for(monkeypatch):
+    """TradingView serves every address from a ten-minute cache, so a story
+    stamped 11:13 is first seen at about 11:23, after the poll's cursor has
+    passed 11:20. The market-wide ask reaches back past the cursor by the
+    cache's lag (2026-12-12: Beam's and KKR's stories were missing for hours)."""
+    now = int(datetime.now(timezone.utc).timestamp())
+
+    def item(ident, minutes_old):
+        return {"id": ident, "title": f"Headline {ident}", "published": now - minutes_old * 60,
+                "source": "Reuters", "relatedSymbols": [{"symbol": "NASDAQ:BEAM"}], "storyPath": f"/news/{ident}"}
+
+    monkeypatch.setattr(webnews, "_get", lambda url, accept, timeout=15.0: (
+        json.dumps({"items": [item("fresh", 2), item("late", 12), item("old", 40)]}),
+        {"cache-control": "max-age=600", "age": "0"}))
+    since = datetime.now(timezone.utc) - timedelta(minutes=5)        # the cursor
+    got = webnews.TradingViewNews().fetch(since, limit=50)
+    assert {a.id for a in got} == {"tradingview-fresh", "tradingview-late"}, "12 minutes behind the cursor is inside the lag; 40 is not"
+
+
+def test_a_watch_pass_leaves_the_poll_cursor_alone(store, monkeypatch):
+    """The newest of a reader's feeds' last-used stamps is where the poll resumes.
+    The watch list stores stories under its own clock and must not move it."""
+    uid = uuid.uuid4().hex
+    store.create_user(uid, "cursor@example.com", "x")
+    store.touch_user_seen(uid)
+    store.save_board(uid, ["NVDA"], "NVDA")
+    store.set_user_key(uid, "news", "finviz", "sealed", "")
+    monkeypatch.setattr("alphadesk.config.company_names", lambda s: ["NVIDIA CORP"])
+    monkeypatch.setattr(news, "_listing_loaded", lambda u: False)
+
+    class _FV:
+        name = "finviz"
+        READS_SYMBOL = True
+        WATCH_EVERY_S = 180.0
+        LAST_RESORT = False
+
+        def fetch(self, since, limit=40, symbols=None):
+            return [base.Article(id="fv-1", title="NVIDIA beats", url="https://ex.com/n",
+                                 published_at=datetime.now(timezone.utc).isoformat(), symbols=["NVDA"], source="Reuters")]
+
+    monkeypatch.setattr(news, "_user_news_provider", lambda *a, **k: _FV())
+    before = {r["provider"]: r.get("last_used_at") for r in store.get_user_keys(uid, "news")}
+    assert news_watch.cycle() == {uid[:8]: 1}
+    after = {r["provider"]: r.get("last_used_at") for r in store.get_user_keys(uid, "news")}
+    assert after == before
