@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   COLS, MIN_H, MIN_W, ROW, bottom, clampBox, fromRect, materialize, moveBox, readingOrder, resizeBox, rowsFor,
-  hitsFixed, settle, toRect, unitW, type Box,
+  hitsFixed, moveRect, resizeRect, settle, toRect, unitW, type Box,
 } from "../boardFree.ts"
 
 // The board at 1440: 1183.5px wide, 20px padding, 20px gutters.
@@ -228,4 +228,38 @@ test("a board with a wider left inset keeps its tiles inside it, and a symmetric
   // a rectangle read back from the page gives the box it came from
   const b = { x: 5, y: 9, w: 17, h: 22 }
   assert.deepEqual(fromRect(toRect(b, wide), wide), b)
+})
+
+const BOARD = { width: 1184, pad: 44, padRight: 20, gap: 20, padTop: 0 }
+
+test("the tile in the hand follows the pointer to the pixel, not to the grid", () => {
+  const start = { left: 300, top: 200, width: 500, height: 400 }
+  assert.deepEqual(moveRect(start, 7, 3, BOARD), { left: 307, top: 203, width: 500, height: 400 })
+  // a pull of 7px on the foot is 7px, where the box would only move in rows of 10
+  assert.equal(resizeRect(start, "s", 0, 7, BOARD, 130).height, 407)
+  assert.equal(resizeRect(start, "e", 13, 0, BOARD, 130).width, 513)
+})
+
+test("a pulled edge moves and the opposite one stays, with no corner dragging the other", () => {
+  const start = { left: 300, top: 200, width: 500, height: 400 }
+  const w = resizeRect(start, "w", -40, 0, BOARD, 130)
+  assert.equal(w.left + w.width, 800)
+  assert.equal(w.top, 200); assert.equal(w.height, 400)
+  const n = resizeRect(start, "n", 0, -25, BOARD, 130)
+  assert.equal(n.top + n.height, 600)
+  assert.equal(n.left, 300); assert.equal(n.width, 500)
+  const se = resizeRect(start, "se", 30, 50, BOARD, 130)
+  assert.deepEqual([se.left, se.top, se.width, se.height], [300, 200, 530, 450])
+})
+
+test("the tile in the hand stays on the board and above its minimum", () => {
+  const start = { left: 300, top: 200, width: 500, height: 400 }
+  const far = moveRect(start, 5000, -5000, BOARD)
+  assert.equal(far.left + far.width, 1184 - 20)
+  assert.equal(far.top, 0)
+  assert.equal(moveRect(start, -5000, 0, BOARD).left, 44)
+  const small = resizeRect(start, "se", -5000, -5000, BOARD, 130)
+  assert.ok(small.width >= 12 * unitW(BOARD) - BOARD.gap - 1)
+  assert.equal(small.height, 130)
+  assert.equal(resizeRect(start, "e", 5000, 0, BOARD, 130).left + resizeRect(start, "e", 5000, 0, BOARD, 130).width, 1184 - 20)
 })

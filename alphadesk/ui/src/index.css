@@ -656,13 +656,24 @@
   /* A tile placed by hand is positioned by the board; while a gesture runs the
      others glide to where it pushes them, in the system's one timing, and the
      tile in the hand is lifted. */
-  .collage[data-gesture] > [data-slot="widget"] {
+  /* NO GLIDE WHILE THE HAND IS DOWN (2026-12-12, the owner: "responsiveness
+     is slow", "app jitter a bit when resizing"). Measured on his board with
+     real data, dragging a tile down the page: 25.6ms a frame (117 of 150
+     frames over 20ms) with the 120ms glide on every tile's left, top, width
+     and height and a 36px shadow on the tile in the hand; 16.7ms (4 over)
+     with the glide off, and 16.7ms (none over) with the shadow off too. A
+     moving left/top is layout and paint for the whole tile, so a glide on the
+     eight tiles under a pushed one repainted all eight every frame. The tile
+     in the hand follows the pointer to the pixel instead (lib/boardFree
+     moveRect, resizeRect), the others move by a row at a time, and the glide
+     is kept for the ONE move that ends a gesture, when the tile settles. */
+  .collage[data-settling] > [data-slot="widget"] {
     transition: left 120ms cubic-bezier(0.2, 0, 0, 1), top 120ms cubic-bezier(0.2, 0, 0, 1),
                 width 120ms cubic-bezier(0.2, 0, 0, 1), height 120ms cubic-bezier(0.2, 0, 0, 1);
   }
   .collage > [data-slot="widget"][data-dragging] {
     z-index: 20; transition: none !important;
-    box-shadow: 0 14px 36px rgb(0 0 0 / 0.28) !important;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 22%, transparent), 0 4px 10px rgb(0 0 0 / 0.14) !important;
   }
   body.board-gesture * { cursor: inherit !important; }
   body.board-gesture, body.board-gesture * { user-select: none !important; }

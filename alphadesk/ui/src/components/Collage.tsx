@@ -2,10 +2,10 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 import { useBoardLocked } from "@/lib/boardLock"
 import type { LayoutApi, PanelDef } from "@/lib/boardLayout"
-import { BoardLocksContext, DraftBoxesContext, FreeCanvasContext } from "@/components/terminal"
+import { BoardLocksContext, DraftBoxesContext, FreeCanvasContext, LiveRectContext } from "@/components/terminal"
 import { TILE_PX, bandFor } from "@/lib/tileHeight"
 import {
-  GUTTER, MIN_H, ROW, bottom, hitsFixed, materialize, moveBox, resizeBox, rowsFor, settle, toRect, unitW,
+  GUTTER, MIN_H, ROW, bottom, hitsFixed, materialize, moveBox, moveRect, resizeBox, resizeRect, rowsFor, settle, toRect, unitW,
   type Box, type Canvas, type Rect,
 } from "@/lib/boardFree"
 
@@ -86,6 +86,9 @@ export function Collage({ layout, className, children }: {
   const [draft, setDraft] = React.useState<Record<string, Box> | null>(null)
   const [active, setActive] = React.useState<{ id: string; resizing: boolean } | null>(null)
   const [settling, setSettling] = React.useState(false)
+  // The tile in the hand, drawn where the pointer has it rather than where it
+  // will land (see moveRect in lib/boardFree).
+  const [live, setLive] = React.useState<{ id: string; rect: Rect } | null>(null)
 
   const read = (): Canvas | null => {
     const el = ref.current
@@ -222,7 +225,8 @@ export function Collage({ layout, className, children }: {
   /** One gesture, either kind: `shape` turns the hand's distance, in board
    * units, into the tile's new box. */
   const gesture = (id: string, cursor: string, resizing: boolean, start: { x: number; y: number }, threshold: number,
-                   shape: (b: Box, dx: number, dy: number, minH: number) => Box) => {
+                   shape: (b: Box, dx: number, dy: number, minH: number) => Box,
+                   follow: (r: Rect, dx: number, dy: number, c: Canvas, minHeight: number) => Rect) => {
     // LOCKED TILES (2026-12-12, "individual locks"): a locked tile starts no
     // gesture, and is an obstacle to the tile in the hand, which stops at its
     // edge rather than pushing it.
@@ -230,10 +234,12 @@ export function Collage({ layout, className, children }: {
     if (fixed.includes(id)) return
     let g: ReturnType<typeof begin> = null
     let latest: Record<string, Box> | null = null
+    let from: Rect | null = null, held: Rect | null = null
     const end = () => {
       tileEl(id)?.removeAttribute("data-dragging")
       setActive(null)
       setDraft(null)
+      setLive(null)
       setSettling(false)
     }
     track(cursor, ({ clientX, clientY }, scrolled) => {
@@ -241,6 +247,8 @@ export function Collage({ layout, className, children }: {
         if (Math.hypot(clientX - start.x, clientY - start.y) < threshold) return
         g = begin()
         if (!g) return
+        const el = tileEl(id)
+        from = el ? rectOf(el) : null
         setHot(null)
         setActive({ id, resizing })
         tileEl(id)?.setAttribute("data-dragging", "")
@@ -255,15 +263,26 @@ export function Collage({ layout, className, children }: {
       // turn, from the last place that was — and if neither is, the tile stays
       // where it was.
       const prev = latest?.[id] ?? g.base[id]
-      const next = [wanted, { ...wanted, y: prev.y, h: prev.h }, { ...wanted, x: prev.x, w: prev.w }]
-        .find(b => !hitsFixed(b, id, g!.base, fixed))
-      if (!next) return
+      const slide = [wanted, { ...wanted, y: prev.y, h: prev.h }, { ...wanted, x: prev.x, w: prev.w }]
+      const at = slide.findIndex(b => !hitsFixed(b, id, g!.base, fixed))
+      if (at < 0) return
+      const next = slide[at]
       latest = settle({ ...g.base, [id]: next }, g.order, id, fixed)
+      // The tile is DRAWN where the pointer has it, to the pixel; the box
+      // above is only where it will land, and what the others make way for.
+      if (from) {
+        let r = follow(from, clientX - start.x, clientY - start.y + scrolled, g.c, g.minH[id] * ROW - g.c.gap)
+        if (held && at === 1) r = { ...r, top: held.top, height: held.height }
+        if (held && at === 2) r = { ...r, left: held.left, width: held.width }
+        held = r
+        setLive({ id, rect: r })
+      }
       setDraft(latest)
     }, () => {
       if (g && latest) {
         tileEl(id)?.removeAttribute("data-dragging")
         setActive(null)
+        setLive(null)
         setSettling(true)
         layoutRef.current.setBoxes(latest)
       } else end()
@@ -282,7 +301,8 @@ export function Collage({ layout, className, children }: {
     if (!grip || !tile) return
     e.preventDefault()
     gesture(tile.dataset.tileId!, "grabbing", false, { x: e.clientX, y: e.clientY }, DRAG_FROM,
-      (b, dx, dy, minH) => moveBox(b, dx, dy, minH))
+      (b, dx, dy, minH) => moveBox(b, dx, dy, minH),
+      (r, dx, dy, c) => moveRect(r, dx, dy, c))
   }
 
   /** RESIZE: a press on one of the handles. */
@@ -290,7 +310,8 @@ export function Collage({ layout, className, children }: {
     if (!hot || busy.current || e.button !== 0) return
     e.preventDefault()
     gesture(hot.id, CURSOR[edge], true, { x: e.clientX, y: e.clientY }, 0,
-      (b, dx, dy, minH) => resizeBox(b, edge, dx, dy, minH))
+      (b, dx, dy, minH) => resizeBox(b, edge, dx, dy, minH),
+      (r, dx, dy, c, minHeight) => resizeRect(r, edge, dx, dy, c, minHeight))
   }
 
   /** WHICH TILE THE HANDLES BELONG TO: the one under the pointer. The
@@ -328,23 +349,31 @@ export function Collage({ layout, className, children }: {
   // The canvas is as tall as its lowest tile plus room to pull one lower.
   const rows = bottom(boxes)
   const style = shown ? { height: (shown.padTop ?? 0) + rows * ROW + 40 } : undefined
-  const tip = active?.resizing && shown && draft?.[active.id] ? toRect(draft[active.id], shown) : null
+  const tip = active?.resizing && shown && draft?.[active.id] ? (live?.id === active.id ? live.rect : toRect(draft[active.id], shown)) : null
+  // Where the tile in the hand will land if it is let go now.
+  const landing = active && shown && draft?.[active.id] ? toRect(draft[active.id], shown) : null
 
   return (
     <FreeCanvasContext.Provider value={shown}>
       <DraftBoxesContext.Provider value={draft}>
        <BoardLocksContext.Provider value={locks}>
+        <LiveRectContext.Provider value={live}>
         <div
           ref={ref}
           data-drag={canDrag ? "" : undefined}
           data-free={shown ? "" : undefined}
           data-gesture={active ? "" : undefined}
+          data-settling={settling ? "" : undefined}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerLeave={() => { if (!busy.current) setHot(null) }}
           style={style}
           className={cn("collage relative", className)}
         >
+          {landing && (
+            <div aria-hidden="true" className="pointer-events-none absolute z-0 rounded-lg border border-dashed border-foreground/30 bg-foreground/[0.04]"
+                 style={{ left: landing.left, top: landing.top, width: landing.width, height: landing.height }} />
+          )}
           {children}
           {canDrag && hot && !active && !lockedIds.has(hot.id) && (
             <>
@@ -379,6 +408,7 @@ export function Collage({ layout, className, children }: {
             </span>
           )}
         </div>
+        </LiveRectContext.Provider>
        </BoardLocksContext.Provider>
       </DraftBoxesContext.Provider>
     </FreeCanvasContext.Provider>

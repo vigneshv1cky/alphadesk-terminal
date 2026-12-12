@@ -53,6 +53,38 @@ export function toRect(b: Box, c: Canvas): Rect {
   return { left: c.pad + b.x * u, top: (c.padTop ?? 0) + b.y * ROW, width: b.w * u - c.gap, height: b.h * ROW - c.gap }
 }
 
+/** WHERE THE HAND HAS A TILE, TO THE PIXEL (2026-12-12, the owner: "app jitter
+ * a bit when resizing"). The box a tile will settle in is on a grid, so a tile
+ * drawn AT that box moved in jumps of a row (10px) or a column (about 24px)
+ * and trailed the pointer by up to a step, which reads as jitter. While the
+ * hand is down the tile is drawn here instead, exactly where the pointer has
+ * taken it, and the box is shown only as the place it will land. */
+function inner(c: Canvas) {
+  return { left: c.pad, right: c.width - (c.padRight ?? c.pad), top: c.padTop ?? 0 }
+}
+
+export function moveRect(start: Rect, dx: number, dy: number, c: Canvas): Rect {
+  const b = inner(c)
+  const left = Math.max(b.left, Math.min(b.right - start.width, start.left + dx))
+  const top = Math.max(b.top, start.top + dy)
+  return { left: Math.round(left), top: Math.round(top), width: start.width, height: start.height }
+}
+
+/** Pull `edge` (n, s, e, w or a corner) by (dx, dy) pixels. The opposite edges
+ * stay; a tile cannot be pulled narrower than MIN_W units, shorter than
+ * `minHeight` pixels, past the board's sides or above its top. */
+export function resizeRect(start: Rect, edge: string, dx: number, dy: number, c: Canvas, minHeight: number): Rect {
+  const b = inner(c)
+  const minW = MIN_W * unitW(c) - c.gap
+  let left = start.left, right = start.left + start.width
+  let top = start.top, bottom = start.top + start.height
+  if (edge.includes("e")) right = Math.max(left + minW, Math.min(b.right, right + dx))
+  if (edge.includes("w")) left = Math.max(b.left, Math.min(right - minW, left + dx))
+  if (edge.includes("s")) bottom = Math.max(top + minHeight, bottom + dy)
+  if (edge.includes("n")) top = Math.max(b.top, Math.min(bottom - minHeight, top + dy))
+  return { left: Math.round(left), top: Math.round(top), width: Math.round(right) - Math.round(left), height: Math.round(bottom) - Math.round(top) }
+}
+
 /** The nearest box to a measured rectangle: what a tile laid out by the grid
  * becomes when it is first picked up. */
 export function fromRect(r: Rect, c: Canvas): Box {

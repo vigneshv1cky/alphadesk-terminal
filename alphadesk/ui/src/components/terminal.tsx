@@ -189,6 +189,10 @@ export const DraftBoxesContext = React.createContext<Record<string, Box> | null>
  * exactly this, header and border included, as a stepped tile does to its
  * step; null means the grid places it. */
 export const TileRectContext = React.createContext<Rect | null>(null)
+/** THE TILE IN THE HAND, WHERE THE POINTER HAS IT (2026-12-12, components/
+ * Collage). Only that tile's own frame reads it: the panel inside keeps the
+ * snapped rectangle above, so a chart is not re-laid-out on every pixel. */
+export const LiveRectContext = React.createContext<{ id: string; rect: Rect } | null>(null)
 
 /** WHICH SCREEN BAND THIS WINDOW IS IN, re-read when the window changes
  * (2026-09-29). The table and the banding rule are pure and live in
@@ -324,8 +328,10 @@ export function Widget({
   const overrideSpan = React.useContext(SpanOverride)
   const tileId = React.useContext(TileIdContext)
   const locks = React.useContext(BoardLocksContext)
+  const live = React.useContext(LiveRectContext)
   const tileLocked = !!(tileId && locks?.ids.has(tileId))
   const rect = React.useContext(TileRectContext)
+  const placed = tileId && live && live.id === tileId ? live.rect : rect
   const align = React.useContext(AlignOverride)
   // THE READER'S HEIGHT WINS OVER THE TILE'S OWN, exactly as their width
   // does: the component keeps declaring a sensible default and the board's
@@ -463,7 +469,7 @@ export function Widget({
         // Placed by box: out of the grid, at its own place and size.
         ...(rect
           ? { gridColumn: undefined, minHeight: undefined, position: "absolute" as const,
-              left: rect.left, top: rect.top, width: rect.width, height: Math.round(rect.height) }
+              left: (placed ?? rect).left, top: (placed ?? rect).top, width: (placed ?? rect).width, height: Math.round((placed ?? rect).height) }
           : {}),
       }}
       className={cn(
