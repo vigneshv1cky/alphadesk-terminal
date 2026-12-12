@@ -207,7 +207,7 @@ export function indicatorPane(
       if (!enough(k)) return null
       return {
         ...base, range: { min: 0, max: 100 }, levels: [20, 50, 80],
-        series: [line(k), line(d, "var(--n600)")],
+        series: [line(k), line(d, "var(--n700)")],
         names: ["%K", "%D"],
       }
     }

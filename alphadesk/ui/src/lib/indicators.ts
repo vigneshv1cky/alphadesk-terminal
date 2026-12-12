@@ -535,26 +535,26 @@ const len = (def: number, max = 500): ParamDef => ({ key: "length", label: "Leng
 
 export const INDICATORS: IndicatorDef[] = [
   { type: "sma", label: "Simple Moving Average", short: "SMA", group: "Moving averages", place: "overlay",
-    params: [len(20)], color: "var(--n800)", warmup: p => p.length },
+    params: [len(20)], color: "var(--n900)", warmup: p => p.length },
   { type: "ema", label: "Exponential Moving Average", short: "EMA", group: "Moving averages", place: "overlay",
     params: [len(20)], color: "var(--accent-700)", warmup: p => p.length },
   { type: "wma", label: "Weighted Moving Average", short: "WMA", group: "Moving averages", place: "overlay",
-    params: [len(20)], color: "var(--n700)", warmup: p => p.length },
+    params: [len(20)], color: "var(--n800)", warmup: p => p.length },
   { type: "dema", label: "Double Exponential Moving Average", short: "DEMA", group: "Moving averages", place: "overlay",
-    params: [len(20)], color: "var(--n600)", warmup: p => p.length * 2 },
+    params: [len(20)], color: "var(--n700)", warmup: p => p.length * 2 },
   { type: "tema", label: "Triple Exponential Moving Average", short: "TEMA", group: "Moving averages", place: "overlay",
-    params: [len(20)], color: "var(--n500)", warmup: p => p.length * 3 },
+    params: [len(20)], color: "var(--n600)", warmup: p => p.length * 3 },
   { type: "bb", label: "Bollinger Bands", short: "BB", group: "Bands & channels", place: "overlay",
     params: [len(20), { key: "mult", label: "StdDev", min: 0.1, max: 10, step: 0.1, def: 2 }],
-    color: "var(--n700)", warmup: p => p.length },
+    color: "var(--n800)", warmup: p => p.length },
   { type: "keltner", label: "Keltner Channels", short: "KC", group: "Bands & channels", place: "overlay",
     params: [len(20), { key: "mult", label: "Multiplier", min: 0.1, max: 10, step: 0.1, def: 2 }],
-    color: "var(--n600)", warmup: p => p.length },
+    color: "var(--n700)", warmup: p => p.length },
   { type: "channel", label: "Price Channel", short: "PC", group: "Bands & channels", place: "overlay",
-    params: [len(20)], color: "var(--n600)", warmup: p => p.length },
+    params: [len(20)], color: "var(--n700)", warmup: p => p.length },
   { type: "envelopes", label: "Price Envelopes", short: "ENV", group: "Bands & channels", place: "overlay",
     params: [len(20), { key: "pct", label: "Percent", min: 0.1, max: 50, step: 0.1, def: 2.5 }],
-    color: "var(--n700)", warmup: p => p.length },
+    color: "var(--n800)", warmup: p => p.length },
   { type: "vwap", label: "VWAP", short: "VWAP", group: "Volume", place: "overlay",
     params: [], color: "var(--accent)", warmup: () => 1 },
 
@@ -578,13 +578,13 @@ export const INDICATORS: IndicatorDef[] = [
     color: "var(--foreground)", warmup: p => p.slow + p.signal },
   // Wilder smooths twice, so ADX needs about two periods before it settles.
   { type: "adx", label: "Average Directional Index", short: "ADX", group: "Trend", place: "pane", bounded: true,
-    params: [len(14)], color: "var(--n700)", warmup: p => p.length * 2 },
+    params: [len(14)], color: "var(--n800)", warmup: p => p.length * 2 },
   { type: "atr", label: "Average True Range", short: "ATR", group: "Volatility", place: "pane",
     params: [len(14)], color: "var(--foreground)", warmup: p => p.length },
   { type: "mfi", label: "Money Flow Index", short: "MFI", group: "Volume", place: "pane", bounded: true,
     params: [len(14)], color: "var(--foreground)", warmup: p => p.length + 1 },
   { type: "obv", label: "On-Balance Volume", short: "OBV", group: "Volume", place: "pane",
-    params: [], color: "var(--n700)", warmup: () => 2 },
+    params: [], color: "var(--n800)", warmup: () => 2 },
 ]
 
 export type Indicator = {
@@ -645,8 +645,8 @@ export function indicatorLabel(ind: Indicator): string {
 /** What a legacy pref id meant, so a chart set up before instances keeps
  * its indicators rather than losing them to a schema change. */
 export const LEGACY: Record<string, { type: IndicatorType; params?: Record<string, number>; color?: string }> = {
-  sma20: { type: "sma", params: { length: 20 }, color: "var(--n800)" },
-  sma50: { type: "sma", params: { length: 50 }, color: "var(--n600)" },
+  sma20: { type: "sma", params: { length: 20 }, color: "var(--n900)" },
+  sma50: { type: "sma", params: { length: 50 }, color: "var(--n700)" },
   ema20: { type: "ema", params: { length: 20 }, color: "var(--accent-700)" },
   ema50: { type: "ema", params: { length: 50 }, color: "var(--accent-600)" },
   wma20: { type: "wma" }, dema20: { type: "dema" }, tema20: { type: "tema" },
@@ -686,16 +686,23 @@ export function buildOverlays(bars: ChartBar[], inds: Indicator[]): OverlaySerie
     // A LINE OVER THE PRICE IS 1.5px, LIKE A LINE IN A PANE (2026-12-11, the
     // owner: "some indicator diagram appear too thin"). It was 1px, and a
     // band's lines were then let fade to 75% and 45% of a mid grey on top of
-    // that: Bollinger bands were three hairlines the eye had to look for. A
-    // band's rails are drawn at nine tenths now and its middle at six, which
-    // still says which is which. A weight the reader set is kept.
+    // that: Bollinger bands were three hairlines the eye had to look for. The
+    // fade was then eased (nine tenths and six) and, on 2026-12-12, taken off
+    // the rails: see `band` below. A weight the reader set is kept.
     const w = ind.width ?? OVERLAY_WIDTH
     const p = ind.params
     const one = (points: Point[]) => out.push({ id: ind.id, color: c, points, width: w })
+    // DARKER (2026-12-12, the owner: "make the indicators stand out a bit more,
+    // a bit darker might be better"). Measured on the card's white, the rails
+    // of a Bollinger band were 5.0:1 and its middle line 2.65:1, because the
+    // default grey was faded to 90% and 60%. The rails are now drawn at full
+    // strength and the middle at 80%, which still says which is which, and the
+    // default greys went one step darker (SMA, the bands, the oscillators), so
+    // the lines hold against the session hatching behind them.
     const band = (upper: Point[], middle: Point[] | null, lower: Point[]) => {
-      out.push({ id: ind.id, color: fade(c, 0.9), points: upper, width: w })
-      if (middle) out.push({ id: ind.id, color: fade(c, 0.6), points: middle, width: w })
-      out.push({ id: ind.id, color: fade(c, 0.9), points: lower, width: w })
+      out.push({ id: ind.id, color: c, points: upper, width: w })
+      if (middle) out.push({ id: ind.id, color: fade(c, 0.8), points: middle, width: w })
+      out.push({ id: ind.id, color: c, points: lower, width: w })
     }
     switch (ind.type) {
       case "sma": one(sma(bars, p.length)); break
