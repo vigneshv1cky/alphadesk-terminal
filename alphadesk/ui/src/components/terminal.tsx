@@ -166,6 +166,12 @@ export const AlignOverride = React.createContext<"center" | "right" | null>(null
 /** How tall the reader asked this tile to be (2026-09-29). Null is the
  * tile's own default, which is what every board saved before this holds. */
 export const HeightOverride = React.createContext<number | null>(null)
+/** WHICH BOARD TILE THIS IS (2026-12-12). The drag layer (components/Collage)
+ * finds a tile by this and nothing else, so it never counts children or trusts
+ * the order of the DOM. Only the OUTERMOST widget of a tile reads it: the
+ * widget clears it for everything inside, so a panel built of panels is one
+ * tile, not several. Null off a board, where nothing can be dragged. */
+export const TileIdContext = React.createContext<string | null>(null)
 
 /** WHICH SCREEN BAND THIS WINDOW IS IN, re-read when the window changes
  * (2026-09-29). The table and the banding rule are pure and live in
@@ -191,18 +197,22 @@ export function useScreenBand(): ScreenBand {
 }
 
 /** A board slot: the reader's width, place and height for the tile inside. */
-export function TileSlot({ span, align, height, children }: {
+export function TileSlot({ id, span, align, height, children }: {
+  /** The panel's id, so the board can drag and resize it (components/Collage). */
+  id?: string
   span: number | null
   align?: "center" | "right" | null
   height?: number | null
   children: React.ReactNode
 }) {
   return (
-    <SpanOverride.Provider value={span}>
-      <AlignOverride.Provider value={align ?? null}>
-        <HeightOverride.Provider value={height ?? null}>{children}</HeightOverride.Provider>
-      </AlignOverride.Provider>
-    </SpanOverride.Provider>
+    <TileIdContext.Provider value={id ?? null}>
+      <SpanOverride.Provider value={span}>
+        <AlignOverride.Provider value={align ?? null}>
+          <HeightOverride.Provider value={height ?? null}>{children}</HeightOverride.Provider>
+        </AlignOverride.Provider>
+      </SpanOverride.Provider>
+    </TileIdContext.Provider>
   )
 }
 
@@ -283,6 +293,7 @@ export function Widget({
   // width and place, where it would persist — not as a header control.
 
   const overrideSpan = React.useContext(SpanOverride)
+  const tileId = React.useContext(TileIdContext)
   const align = React.useContext(AlignOverride)
   // THE READER'S HEIGHT WINS OVER THE TILE'S OWN, exactly as their width
   // does: the component keeps declaring a sensible default and the board's
@@ -357,8 +368,10 @@ export function Widget({
   // only thing that stops content sizing the tile.
   const fillsSection = stepPx !== null && !ownHeight
   return (
+    <TileIdContext.Provider value={null}>
     <section
       data-slot="widget"
+      data-tile-id={tileId ?? undefined}
       // Inline gridColumn, not a Tailwind class: `col-span-${n}` is built at
       // runtime and would be purged from the stylesheet.
       // The tile's floor lives HERE, not on the body.
@@ -532,6 +545,7 @@ export function Widget({
         ) : children}
       </div>
     </section>
+    </TileIdContext.Provider>
   )
 }
 

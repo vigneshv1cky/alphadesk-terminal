@@ -7,6 +7,7 @@ import "@/widgets/desk"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { BoardEditor } from "@/components/BoardEditor"
+import { Collage } from "@/components/Collage"
 import { Empty, OverflowMenu, TileSlot, Widget, btnCls } from "@/components/terminal"
 import { usePageLayout } from "@/lib/boardLayout"
 import { serializeLayout } from "@/lib/layoutEntries"
@@ -170,16 +171,16 @@ function Board({ viewId, viewName, mine, editorOpen, onEditorOpenChange, library
           doneLabel="Save"
         />
       </div>
-      <div className="collage !pt-0">
+      <Collage layout={layout} className="!pt-0">
         {layout.items.map(({ def, span, align, height }) => {
           const W = def.component
           return (
-            <TileSlot key={def.id} span={span} align={align} height={height}>
+            <TileSlot key={def.id} id={def.id} span={span} align={align} height={height}>
               <W />
             </TileSlot>
           )
         })}
-      </div>
+      </Collage>
     </>
   )
 }

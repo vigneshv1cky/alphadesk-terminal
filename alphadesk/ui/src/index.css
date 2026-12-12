@@ -625,6 +625,16 @@
   @media (max-width: 640px) {
     .collage { gap: 8px; padding: 12px 8px; }
   }
+
+  /* THE BOARD CAN BE DRAGGED (2026-12-12, components/Collage). A tile's header
+     is the handle: grab it, except for the controls inside it. While a
+     gesture runs the whole page takes its cursor and stops selecting text,
+     and the tile being carried is dimmed where it stands. */
+  .collage[data-drag] [data-slot="widget-header"] { cursor: grab; user-select: none; }
+  .collage[data-drag] [data-slot="widget-header"] :is(button, a, input, select, label, summary, [role="button"], [role="tab"]) { cursor: pointer; }
+  [data-slot="widget"][data-dragging] { opacity: 0.45; }
+  body.board-gesture * { cursor: inherit !important; }
+  body.board-gesture, body.board-gesture * { user-select: none !important; }
 }
 
 /* A selected table row is ROUNDED like every other selection (2026-09-11,

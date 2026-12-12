@@ -143,6 +143,10 @@ export function BoardEditor({
           exceed the panel and would bleed past its border. */}
       <div className="flex min-h-[40px] flex-wrap items-center gap-2 border-b border-row-rule px-2.5 py-2.5">
         <span className="text-label font-medium">Board layout</span>
+        {/* The board can be arranged by hand too (2026-12-12, Collage). */}
+        <span className="hidden text-label text-muted-foreground lg:inline">
+          or drag a tile by its header, and pull its edges to resize
+        </span>
         <span className="min-w-0 flex-1" />
         {(showReset ?? isCustom) && <Btn variant="ghost" onClick={onReset ?? reset}>{resetLabel}</Btn>}
         {onSetDefault && (

@@ -1,4 +1,5 @@
 import { BoardEditor } from "@/components/BoardEditor"
+import { Collage } from "@/components/Collage"
 import { TileSlot } from "@/components/terminal"
 import { usePageLayout } from "@/lib/boardLayout"
 
@@ -46,14 +47,14 @@ export function ComposedBoard({ page, panels, before, title }: {
       <div className="px-4 pt-2">
         <BoardEditor layout={layout} title={title ?? PAGE_TITLES[page]} />
       </div>
-      <div className="collage !pt-0">
+      <Collage layout={layout} className="!pt-0">
         {before}
         {layout.items.map(({ def, span, align, height }) => (
-          <TileSlot key={def.id} span={span} align={align} height={height}>
+          <TileSlot key={def.id} id={def.id} span={span} align={align} height={height}>
             {def.node}
           </TileSlot>
         ))}
-      </div>
+      </Collage>
     </>
   )
 }

@@ -5,6 +5,7 @@ import "@/widgets/external"
 import "@/widgets/more"
 import "@/widgets/desk"         // declarative tiles from widget backends
 import { BoardEditor } from "@/components/BoardEditor"
+import { Collage } from "@/components/Collage"
 import { TileSlot } from "@/components/terminal"
 import { useBoardLayout } from "@/lib/boardLayout"
 
@@ -28,18 +29,18 @@ export default function DashboardPage() {
       <div className="px-4 pt-2">
         <BoardEditor layout={layout} title="Markets" />
       </div>
-      <div className="collage !pt-0">
+      <Collage layout={layout} className="!pt-0">
         {layout.items.map(({ def, span, align, height }) => {
           const W = def.component
           return (
             // The reader's width, where they set one, over the component's
             // own — the override mechanism the registry note reserved.
-            <TileSlot key={def.id} span={span} align={align} height={height}>
+            <TileSlot key={def.id} id={def.id} span={span} align={align} height={height}>
               <W />
             </TileSlot>
           )
         })}
-      </div>
+      </Collage>
     </>
   )
 }
