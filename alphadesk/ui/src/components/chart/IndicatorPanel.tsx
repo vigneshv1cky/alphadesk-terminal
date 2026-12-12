@@ -50,25 +50,29 @@ function Chip({ color, name, params, dim, note, children, controls, label, onDou
     // Focusable, so the keyboard can bring the controls up as the pointer does.
     <div tabIndex={0} aria-label={label} onDoubleClick={onDoubleClick}
          className="group/chip relative flex h-[20px] min-w-0 items-center rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-accent">
-      <div className="flex h-[20px] min-w-0 items-center gap-1.5 rounded-sm bg-card/80 px-1.5 text-label leading-none backdrop-blur-[2px] group-hover/chip:bg-card">
+      {/* min-w: the controls cover the right end of the chip, so a chip with
+          little to show (hidden, no figures yet) keeps room for its name. */}
+      <div className="flex h-[20px] min-w-[112px] items-center gap-1.5 rounded-sm bg-card/80 px-1.5 text-label leading-none backdrop-blur-[2px] group-hover/chip:bg-card">
         <span className={cn("h-[7px] w-[7px] shrink-0 rounded-full", dim && "opacity-40")} style={{ background: color }} />
         <span className={cn("shrink-0 font-semibold", dim ? "text-muted-foreground" : "text-foreground")}>{name}</span>
         {params && <span className="tnum shrink-0 text-muted-foreground">{params}</span>}
         {children}
         {note && <span className="truncate text-muted-foreground">{note}</span>}
       </div>
-      {/* THE CONTROLS TAKE THEIR OWN ROOM (2026-12-12, the owner: "the popup
-          that appears beside it falls on other indicator"). They used to float
-          past the chip, over whatever stood to its right, which on a row of
-          chips was the NEXT INDICATOR's legend (a 62px strip covering 1,200px
-          of it, measured). They are part of the chip now: it widens by their
-          width while it is pointed at and the chips after it make way. Flush
-          against the chip, so there is no gap for the pointer to fall through
-          on its way over. */}
+      {/* THE CONTROLS SIT ON THE CHIP, NOT BESIDE IT (2026-12-12, the owner:
+          "the popup that appears beside it falls on other indicator", then,
+          offered this or a chip that widens: "switch the popup to the no-reflow
+          version"). They used to float past the chip, over whatever stood to its
+          right, which on a row of chips was the NEXT INDICATOR's legend (a 62px
+          strip covering 1,200px of it, measured). They are drawn over the right
+          end of the chip they belong to, covering its own last figures while it
+          is pointed at, so nothing else is covered and nothing moves: the row
+          keeps its height and its chips keep their places. The chip's name and
+          settings stay readable at its left (see min-w on the chip above). */}
       {/* Shown to the pointer, and to the KEYBOARD's focus only: a control
           that has just been pressed with the mouse keeps the focus, and with
           plain focus the strip stayed up after the pointer had gone. */}
-      <div className="hidden pl-[3px] group-hover/chip:flex group-focus-visible/chip:flex group-has-[:focus-visible]/chip:flex">
+      <div className="absolute right-0 top-0 z-10 hidden group-hover/chip:flex group-focus-visible/chip:flex group-has-[:focus-visible]/chip:flex">
         <div className="flex h-[20px] items-center rounded-sm border border-card-border bg-card shadow-card">{controls}</div>
       </div>
     </div>
@@ -89,18 +93,11 @@ export function IndicatorLegend({ e, top = 4, onHeight }: { e: ChartEngine; top?
     [e.overlaySeries])
   const box = useRef<HTMLDivElement>(null)
   const count = rows.length + e.undrawn.length
-  // WHILE A CHIP IS POINTED AT, THE ROW'S HEIGHT IS NOT REPORTED. The chip
-  // widens by its controls and, on a narrow chart, can push the last chip onto
-  // a new line; the candles keep out from under whatever height is reported,
-  // so reporting it would move the price on every hover.
-  const held = useRef(false)
-  const settle = useRef<() => void>(() => {})
   useLayoutEffect(() => {
     if (!onHeight) return
     const el = box.current
     if (!el) { onHeight(0); return }
-    const report = () => { if (!held.current) onHeight(Math.round(el.getBoundingClientRect().height)) }
-    settle.current = report
+    const report = () => onHeight(Math.round(el.getBoundingClientRect().height))
     report()
     const ro = new ResizeObserver(report)
     ro.observe(el)
@@ -110,8 +107,6 @@ export function IndicatorLegend({ e, top = 4, onHeight }: { e: ChartEngine; top?
   const at = (e.hovered ?? e.bars[e.bars.length - 1])?.t
   return (
     <div ref={box} className="absolute left-1 z-20 flex flex-wrap items-center gap-x-1 gap-y-[2px]"
-         onMouseEnter={() => { held.current = true }}
-         onMouseLeave={() => { held.current = false; settle.current() }}
          style={{ top, maxWidth: "calc(100% - 76px)" }}>
       {rows.map(ind => {
         const def = indicatorDef(ind.type)
