@@ -429,7 +429,7 @@ export default function ChartPage() {
 
   return (
     <div ref={root} data-slot="widget"
-      className={`${CHROME} flex h-full min-h-0 flex-col border border-card-border bg-card shadow-card`}>
+      className={`${CHROME} chart-inset flex h-full min-h-0 flex-col border border-card-border bg-card shadow-card`}>
       <ChartToolbar
         leading={
           <div className="mr-1 flex items-center">

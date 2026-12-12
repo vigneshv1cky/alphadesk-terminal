@@ -623,9 +623,16 @@
      gap from the views bar to the first panel is 56px where it was 32px. Only
      the LEFT edge, and only on a screen wide enough to arrange a board (901px
      up): a tablet or a phone keeps every pixel it had. The page heading keeps
-     its own inset, as it did on the board that was arranged. */
+     its own inset, as it did on the board that was arranged.
+     THE CHART PAGE TAKES IT TOO (2026-12-12, the owner: "the gap update we
+     added not in Charts view page"): its workspace is full-bleed, not a
+     board, so it was 12px from the views bar while every board was 32px. One
+     number for both, so they cannot drift apart. Full screen keeps the whole
+     window, as it must. */
   @media (min-width: 901px) {
-    .collage { padding-left: 44px; }
+    :root { --board-inset-left: 44px; }
+    .collage { padding-left: var(--board-inset-left); }
+    .chart-inset:not(:fullscreen) { margin-left: var(--board-inset-left); }
   }
   /* Below tablet the 12-col grid collapses to one column. */
   @media (max-width: 900px) {
