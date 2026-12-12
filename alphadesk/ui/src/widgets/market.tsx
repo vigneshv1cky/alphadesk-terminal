@@ -783,10 +783,21 @@ function CategoryMoversTile({ initial, title, span = 12 }: { initial: MoverCateg
         // the tabs beside it change or scroll under it.
         <div className="flex w-full min-w-0 items-center gap-2">
           {tabs.length > 1 && <TabStrip tabs={tabs.map(t => ({ id: t.id, label: t.label }))} value={active?.id ?? ""} onChange={setTab} />}
+          {(canPeriod || (canStep && !spans && days.length > 0)) && (
+          // THE PICKER STAYS WHERE IT IS (2026-12-12, the owner, from a recording
+          // of the Stock Movers tile: "it goes left and right"). Pressing 1W
+          // took the stepper (Live, the arrows) away, and the picker, which had
+          // been flowing after the tabs because the stepper held the right
+          // edge, jumped from beside the tabs to the far right: 664px, away
+          // from the pointer, so 1M had to be hunted for. Now the two share one
+          // group pinned to the right edge, the picker last and the stepper to
+          // its left: the picker is in the same place whatever is chosen, and
+          // only the stepper comes and goes. On a phone (under 640px) the group
+          // dissolves and the old arrangement stands, as it was.
+          <div className="flex shrink-0 items-center gap-2 bg-card sm:sticky sm:right-0 sm:ml-auto sm:pl-1.5 max-sm:contents">
           {canPeriod && (
-            // The period picker sits with the stepper on the right edge, before
-            // it, so neither moves when the tabs beside them change.
-            <div className={cn("flex shrink-0 items-center gap-0.5", (spans || !(canStep && days.length > 0)) && "sticky right-0 ml-auto bg-card pl-1.5")}
+            <div className={cn("flex shrink-0 items-center gap-0.5 sm:order-2",
+                               (spans || !(canStep && days.length > 0)) && "max-sm:sticky max-sm:right-0 max-sm:ml-auto max-sm:bg-card max-sm:pl-1.5")}
                  role="group" aria-label="How far back the change is measured">
               {(["1D", "1W", "1M"] as const).map(p => (
                 <button key={p} type="button" onClick={() => { setPeriod(p); if (p !== "1D") setSession(null) }}
@@ -806,7 +817,7 @@ function CategoryMoversTile({ initial, title, span = 12 }: { initial: MoverCateg
             // them apart the moment you step back, and the arrow under the
             // cursor moves. With both arrows against the right edge they are
             // fixed, and the label grows leftwards instead.
-            <div className="sticky right-0 ml-auto flex shrink-0 items-center gap-1 bg-card pl-1.5">
+            <div className="flex shrink-0 items-center gap-1 sm:order-1 max-sm:sticky max-sm:right-0 max-sm:ml-auto max-sm:bg-card max-sm:pl-1.5">
               {/* Sized to the TAB STRIP beside it, not smaller (the reader:
                   "the arrows are very small"). The tabs are 28px; these were
                   20px with an 11px typographic character inside, which is a
@@ -830,6 +841,8 @@ function CategoryMoversTile({ initial, title, span = 12 }: { initial: MoverCateg
                 <ChevronRight size={16} strokeWidth={2.25} />
               </button>
             </div>
+          )}
+          </div>
           )}
         </div>
       ) : undefined}
