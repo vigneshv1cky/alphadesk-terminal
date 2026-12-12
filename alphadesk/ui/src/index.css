@@ -616,6 +616,24 @@
        three-row tile, not a 440px panel that is two-thirds blank. */
     align-items: start;
     }
+  /* MORE ROOM BETWEEN THE VIEWS BAR AND THE PANELS (2026-12-12, the owner,
+     after pulling the news tile one column in from the left: "I want that gap
+     as default ... increasing that gap to this much"). The panels' left inset
+     goes from 20px to 44px, the width that column came to at 1440px, so the
+     gap from the views bar to the first panel is 56px where it was 32px. Only
+     the LEFT edge, and only on a screen wide enough to arrange a board (901px
+     up): a tablet or a phone keeps every pixel it had. The page heading keeps
+     its own inset, as it did on the board that was arranged.
+     THE CHART PAGE TAKES IT TOO (2026-12-12, the owner: "the gap update we
+     added not in Charts view page"): its workspace is full-bleed, not a
+     board, so it was 12px from the views bar while every board was 32px. One
+     number for both, so they cannot drift apart. Full screen keeps the whole
+     window, as it must. */
+  @media (min-width: 901px) {
+    :root { --board-inset-left: 44px; }
+    .collage { padding-left: var(--board-inset-left); }
+    .chart-inset:not(:fullscreen) { margin-left: var(--board-inset-left); }
+  }
   /* Below tablet the 12-col grid collapses to one column. */
   @media (max-width: 900px) {
     .collage { grid-template-columns: minmax(0, 1fr); }
@@ -625,6 +643,40 @@
   @media (max-width: 640px) {
     .collage { gap: 8px; padding: 12px 8px; }
   }
+
+  /* THE BOARD CAN BE DRAGGED (2026-12-12, components/Collage). The grip at the
+     left of a tile's header is the handle, and only it: the header itself
+     keeps its own cursor and its text stays selectable. It is drawn only
+     where the board can be arranged (data-drag: a wide screen, a mouse, not
+     locked). While a gesture runs the whole page takes its cursor and stops
+     selecting text, and the tile being carried is dimmed where it stands. */
+  [data-slot="tile-grip"], [data-slot="tile-lock"] { display: none; }
+  .collage[data-drag] [data-slot="tile-grip"] { display: flex; cursor: grab; }
+  .collage[data-drag] [data-slot="tile-lock"] { display: flex; cursor: pointer; }
+  /* A tile placed by hand is positioned by the board; while a gesture runs the
+     others glide to where it pushes them, in the system's one timing, and the
+     tile in the hand is lifted. */
+  /* NO GLIDE WHILE THE HAND IS DOWN (2026-12-12, the owner: "responsiveness
+     is slow", "app jitter a bit when resizing"). Measured on his board with
+     real data, dragging a tile down the page: 25.6ms a frame (117 of 150
+     frames over 20ms) with the 120ms glide on every tile's left, top, width
+     and height and a 36px shadow on the tile in the hand; 16.7ms (4 over)
+     with the glide off, and 16.7ms (none over) with the shadow off too. A
+     moving left/top is layout and paint for the whole tile, so a glide on the
+     eight tiles under a pushed one repainted all eight every frame. The tile
+     in the hand follows the pointer to the pixel instead (lib/boardFree
+     moveRect, resizeRect), the others move by a row at a time, and the glide
+     is kept for the ONE move that ends a gesture, when the tile settles. */
+  .collage[data-settling] > [data-slot="widget"] {
+    transition: left 120ms cubic-bezier(0.2, 0, 0, 1), top 120ms cubic-bezier(0.2, 0, 0, 1),
+                width 120ms cubic-bezier(0.2, 0, 0, 1), height 120ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .collage > [data-slot="widget"][data-dragging] {
+    z-index: 20; transition: none !important;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 22%, transparent), 0 4px 10px rgb(0 0 0 / 0.14) !important;
+  }
+  body.board-gesture * { cursor: inherit !important; }
+  body.board-gesture, body.board-gesture * { user-select: none !important; }
 }
 
 /* A selected table row is ROUNDED like every other selection (2026-09-11,

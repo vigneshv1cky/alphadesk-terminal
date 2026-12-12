@@ -7,6 +7,7 @@ import "@/widgets/desk"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { BoardEditor } from "@/components/BoardEditor"
+import { Collage } from "@/components/Collage"
 import { Empty, OverflowMenu, TileSlot, Widget, btnCls } from "@/components/terminal"
 import { usePageLayout } from "@/lib/boardLayout"
 import { serializeLayout } from "@/lib/layoutEntries"
@@ -113,7 +114,7 @@ function Board({ viewId, viewName, mine, editorOpen, onEditorOpenChange, library
   // because this no longer has its own opinion about the format.
   const serialized = useMemo(
     () => serializeLayout(
-      layout.items.map(({ def, span, align, height }) => ({ id: def.id, span, align, height })),
+      layout.items.map(({ def, span, align, height, box }) => ({ id: def.id, span, align, height, box })),
       layout.all, false),
     [layout.items, layout.all],
   )
@@ -170,16 +171,16 @@ function Board({ viewId, viewName, mine, editorOpen, onEditorOpenChange, library
           doneLabel="Save"
         />
       </div>
-      <div className="collage !pt-0">
-        {layout.items.map(({ def, span, align, height }) => {
+      <Collage layout={layout} className="!pt-0">
+        {layout.items.map(({ def, span, align, height, box }) => {
           const W = def.component
           return (
-            <TileSlot key={def.id} span={span} align={align} height={height}>
+            <TileSlot key={def.id} id={def.id} box={box} span={span} align={align} height={height}>
               <W />
             </TileSlot>
           )
         })}
-      </div>
+      </Collage>
     </>
   )
 }
