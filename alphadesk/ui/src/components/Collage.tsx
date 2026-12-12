@@ -1,5 +1,6 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
+import { useBoardLocked } from "@/lib/boardLock"
 import type { LayoutApi, PanelDef } from "@/lib/boardLayout"
 import { DraftBoxesContext, FreeCanvasContext } from "@/components/terminal"
 import { TILE_PX, bandFor } from "@/lib/tileHeight"
@@ -35,7 +36,6 @@ import {
  */
 type Layout = Pick<LayoutApi<PanelDef>, "items" | "free" | "setBoxes">
 
-const INTERACTIVE = 'button, a, input, select, textarea, label, summary, [role="button"], [role="tab"], [role="menuitem"], [contenteditable="true"]'
 const DRAG_FROM = 5
 const EDGE = 64
 
@@ -61,13 +61,22 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 
 const CURSOR: Record<string, string> = { n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", ne: "nesw-resize", sw: "nesw-resize", nw: "nwse-resize", se: "nwse-resize" }
 
+/** Whether this screen can arrange a board by hand: wide enough for the
+ * twelve columns and a mouse in the hand. */
+export function useCanArrange(): boolean {
+  return useMedia("(min-width: 901px) and (pointer: fine)")
+}
+
 export function Collage({ layout, className, children }: {
   layout: Layout
   className?: string
   children: React.ReactNode
 }) {
   const wide = useMedia("(min-width: 901px)")
-  const canDrag = useMedia("(min-width: 901px) and (pointer: fine)")
+  // LOCKED, A TILE STAYS WHERE IT IS (lib/boardLock): no grips, no handles, no
+  // gesture. The board is still DRAWN as arranged: `shown` below reads `wide`.
+  const [locked] = useBoardLocked()
+  const canDrag = useCanArrange() && !locked
   const ref = React.useRef<HTMLDivElement>(null)
   const busy = React.useRef(false)
   const layoutRef = React.useRef(layout)
@@ -246,14 +255,17 @@ export function Collage({ layout, className, children }: {
     }, end)
   }
 
-  /** MOVE: a press on a tile's header, anywhere that is not a control. */
+  /** MOVE: a press on a tile's GRIP, the button at the left of its header
+   * (2026-12-12, the owner: "we should be able to drag, only we use at the
+   * button on the left side"). Not the header: a press there selects a title,
+   * opens a list or starts a scroll, and none of that should carry a tile off. */
   const onPointerDown = (e: React.PointerEvent) => {
     if (!canDrag || busy.current || e.button !== 0 || e.ctrlKey || e.pointerType === "touch") return
     const t = e.target as Element
-    if (t.closest(INTERACTIVE)) return
-    const header = t.closest('[data-slot="widget-header"]')
-    const tile = header?.closest<HTMLElement>("[data-tile-id]")
-    if (!header || !tile) return
+    const grip = t.closest('[data-slot="tile-grip"]')
+    const tile = grip?.closest<HTMLElement>("[data-tile-id]")
+    if (!grip || !tile) return
+    e.preventDefault()
     gesture(tile.dataset.tileId!, "grabbing", false, { x: e.clientX, y: e.clientY }, DRAG_FROM,
       (b, dx, dy, minH) => moveBox(b, dx, dy, minH))
   }

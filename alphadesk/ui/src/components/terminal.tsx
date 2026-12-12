@@ -467,11 +467,19 @@ export function Widget({
     >
       {(title || actions) && (
         <header data-slot="widget-header" className="flex h-[40px] shrink-0 items-center gap-2 border-b border-card-rule bg-card px-3">
-          {/* THE MOVE BUTTON (2026-12-12): a tile on a board shows a grip at the
-              left of its header where the board can be arranged by hand
-              (index.css hides it everywhere else). The whole header drags;
-              this says so. */}
-          {tileId && <GripVertical data-slot="tile-grip" aria-hidden="true" className="-ml-1.5 -mr-1 size-3.5 shrink-0 text-muted-foreground" />}
+          {/* THE MOVE BUTTON (2026-12-12, the owner: "we should be able to
+              drag, only we use at the button on the left side"). A tile on a
+              board carries a grip at the left of its header, and ONLY the
+              grip carries it: the rest of the header selects, opens and
+              scrolls as it always did. index.css shows it where the board can
+              be arranged (a wide screen, a mouse, not locked). 20 x 28 so
+              there is something to hit. */}
+          {tileId && (
+            <span data-slot="tile-grip" aria-hidden="true" title="Drag to move"
+                  className="-ml-2 -mr-1 h-[28px] w-[20px] shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
+              <GripVertical className="size-3.5" />
+            </span>
+          )}
           {symbol && (
             <span className="shrink-0 text-body font-semibold tracking-ticker text-accent">{symbol}</span>
           )}

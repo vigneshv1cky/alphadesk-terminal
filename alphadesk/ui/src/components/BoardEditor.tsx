@@ -1,9 +1,11 @@
-import { AlignCenter, AlignLeft, AlignRight } from "lucide-react"
+import { AlignCenter, AlignLeft, AlignRight, Lock, LockOpen } from "lucide-react"
 import type { TileAlign, TileHeight } from "@/lib/layoutEntries"
 import { useState } from "react"
 import { Btn, useScreenBand } from "@/components/terminal"
 import { STEP_LABEL, STEP_NAME, TILE_PX, TILE_STEPS, stepFor, type ScreenBand } from "@/lib/tileHeight"
 import { WidgetLibraryDialog } from "@/components/WidgetLibrary"
+import { useCanArrange } from "@/components/Collage"
+import { useBoardLocked } from "@/lib/boardLock"
 import type { LayoutApi, PanelDef } from "@/lib/boardLayout"
 
 /** Compose the Markets board — show, hide, reorder and WIDTH its tiles.
@@ -72,6 +74,25 @@ const PLACES: { label: string; align: TileAlign | null; Icon: typeof AlignLeft }
   { label: "Right", align: "right", Icon: AlignRight },
 ]
 
+/** THE LOCK (2026-12-12, the owner: "adding a lock in place would be good").
+ * Offered where a board can be arranged by hand; a phone has nothing to lock.
+ * One switch for every board in this browser (lib/boardLock). */
+function LockButton() {
+  const can = useCanArrange()
+  const [locked, setLocked] = useBoardLocked()
+  if (!can) return null
+  const Icon = locked ? Lock : LockOpen
+  return (
+    <Btn variant="ghost" active={locked} onClick={() => setLocked(!locked)}
+         title={locked
+           ? "The layout is locked on every board in this browser. Press to unlock it."
+           : "Lock the layout so no tile can be moved or resized by a slip of the mouse. Applies to every board in this browser."}>
+      <Icon className="size-3.5" aria-hidden="true" />
+      {locked ? "Locked" : "Lock layout"}
+    </Btn>
+  )
+}
+
 export function BoardEditor({
   layout, title, defaultOpen = false, open: openProp, onOpenChange,
   doneLabel = "Done", showReset, onSetDefault, onReset, resetLabel = "Reset to default",
@@ -124,9 +145,12 @@ export function BoardEditor({
     return (
       <div className="mb-2 flex items-center justify-between gap-3">
         {title ? <h1 className="text-emph font-bold tracking-tight">{title}</h1> : <span />}
-        <Btn variant="ghost" onClick={() => setOpen(true)} aria-expanded={false}>
-          Customize board{isCustom ? " · custom" : ""}
-        </Btn>
+        <span className="flex items-center gap-1">
+          <LockButton />
+          <Btn variant="ghost" onClick={() => setOpen(true)} aria-expanded={false}>
+            Customize board{isCustom ? " · custom" : ""}
+          </Btn>
+        </span>
       </div>
     )
   }
@@ -145,9 +169,10 @@ export function BoardEditor({
         <span className="text-label font-medium">Board layout</span>
         {/* The board can be arranged by hand too (2026-12-12, Collage). */}
         <span className="hidden text-label text-muted-foreground lg:inline">
-          or drag a tile by its header, and pull its edges to resize
+          or drag a tile by its grip, and pull its edges to resize
         </span>
         <span className="min-w-0 flex-1" />
+        <LockButton />
         {(showReset ?? isCustom) && <Btn variant="ghost" onClick={onReset ?? reset}>{resetLabel}</Btn>}
         {onSetDefault && (
           <Btn variant="ghost" onClick={onSetDefault}
