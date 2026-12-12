@@ -1,5 +1,6 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
+import { GripVertical } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { LARGEST_STEP, TILE_PX, bandFor, stepFor, type ScreenBand } from "@/lib/tileHeight"
 import { toRect, type Box, type Canvas, type Rect } from "@/lib/boardFree"
@@ -466,6 +467,11 @@ export function Widget({
     >
       {(title || actions) && (
         <header data-slot="widget-header" className="flex h-[40px] shrink-0 items-center gap-2 border-b border-card-rule bg-card px-3">
+          {/* THE MOVE BUTTON (2026-12-12): a tile on a board shows a grip at the
+              left of its header where the board can be arranged by hand
+              (index.css hides it everywhere else). The whole header drags;
+              this says so. */}
+          {tileId && <GripVertical data-slot="tile-grip" aria-hidden="true" className="-ml-1.5 -mr-1 size-3.5 shrink-0 text-muted-foreground" />}
           {symbol && (
             <span className="shrink-0 text-body font-semibold tracking-ticker text-accent">{symbol}</span>
           )}

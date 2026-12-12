@@ -631,6 +631,9 @@
      gesture runs the whole page takes its cursor and stops selecting text,
      and the tile being carried is dimmed where it stands. */
   .collage[data-drag] [data-slot="widget-header"] { cursor: grab; user-select: none; }
+  [data-slot="tile-grip"] { display: none; }
+  .collage[data-drag] [data-slot="tile-grip"] { display: block; }
+  .collage[data-drag] [data-slot="widget-header"]:hover [data-slot="tile-grip"] { color: var(--foreground); }
   .collage[data-drag] [data-slot="widget-header"] :is(button, a, input, select, label, summary, [role="button"], [role="tab"]) { cursor: pointer; }
   /* A tile placed by hand is positioned by the board; while a gesture runs the
      others glide to where it pushes them, in the system's one timing, and the
