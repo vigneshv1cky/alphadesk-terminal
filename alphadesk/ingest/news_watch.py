@@ -198,10 +198,13 @@ def sweep_user(user_id: str, budget: int = ASKS_PER_PASS) -> int:
             if symbol not in {str(t).upper() for t in d["tickers"] or []}:
                 d["tickers"] = [symbol, *(d["tickers"] or [])]
         if dicts:
-            kept = news._save(news._merge_feeds([dicts]), user_id, owner)
-            if kept:
-                stored += len(kept)
-                store.touch_user_key_provider(user_id, "news", name)
+            # NOT TOUCHING THE FEED'S LAST-USED STAMP (2026-12-12). The poll's
+            # cursor after a restart, and for as long as any feed has a
+            # problem, is the newest of those stamps; moving it from here
+            # pushed the market-wide poll's "since" up to the minute of the
+            # last watch-list pass, and a story the site lists late was never
+            # asked for.
+            stored += len(news._save(news._merge_feeds([dicts]), user_id, owner))
 
     for symbol in symbols:
         for provider in first:
