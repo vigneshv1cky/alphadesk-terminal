@@ -38,11 +38,13 @@ export type Box = { x: number; y: number; w: number; h: number }
 export type Rect = { left: number; top: number; width: number; height: number }
 /** The board's measure, in pixels: its width, the inset on each side, the
  * gutter between tiles and the space above the first row. */
-export type Canvas = { width: number; pad: number; gap: number; padTop?: number }
+export type Canvas = { width: number; pad: number; gap: number; padTop?: number; padRight?: number }
 
 /** One column unit, in pixels. */
 export function unitW(c: Canvas): number {
-  return (c.width - 2 * c.pad + c.gap) / COLS
+  // The inset on the right is the left one unless the board says otherwise
+  // (2026-12-12: the left is wider, to give the views bar room).
+  return (c.width - c.pad - (c.padRight ?? c.pad) + c.gap) / COLS
 }
 
 /** A box as a rectangle on the page, relative to the board's own corner. */

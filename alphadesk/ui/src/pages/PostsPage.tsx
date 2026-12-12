@@ -89,7 +89,9 @@ export default function PostsPage() {
           </div>
         </div>
 
-        <div className="mt-4">
+        {/* The feed's cards are panels: they take the board's wider left inset
+            (index.css), so Posts sits where Filings and the rest do. */}
+        <div className="mt-4 min-[901px]:pl-6">
           {posts.isPending ? note(<Empty>loading…</Empty>)
           : isNeedsKey(posts.error) ? note(<Empty>The social source is off — switch it on from the Account page.</Empty>)
           : posts.isError ? note(<QueryFailure error={posts.error}>the social source could not be read</QueryFailure>)

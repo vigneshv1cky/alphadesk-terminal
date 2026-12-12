@@ -616,6 +616,17 @@
        three-row tile, not a 440px panel that is two-thirds blank. */
     align-items: start;
     }
+  /* MORE ROOM BETWEEN THE VIEWS BAR AND THE PANELS (2026-12-12, the owner,
+     after pulling the news tile one column in from the left: "I want that gap
+     as default ... increasing that gap to this much"). The panels' left inset
+     goes from 20px to 44px, the width that column came to at 1440px, so the
+     gap from the views bar to the first panel is 56px where it was 32px. Only
+     the LEFT edge, and only on a screen wide enough to arrange a board (901px
+     up): a tablet or a phone keeps every pixel it had. The page heading keeps
+     its own inset, as it did on the board that was arranged. */
+  @media (min-width: 901px) {
+    .collage { padding-left: 44px; }
+  }
   /* Below tablet the 12-col grid collapses to one column. */
   @media (max-width: 900px) {
     .collage { grid-template-columns: minmax(0, 1fr); }

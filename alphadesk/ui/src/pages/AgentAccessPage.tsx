@@ -90,7 +90,7 @@ export default function AgentAccessPage() {
   const tabs: { id: Tab; label: string }[] = [...AGENT_CLIENTS, { id: "program", label: "Your own program" }]
 
   return (
-    <div className="collage mx-auto w-full max-w-[1160px] !pb-4">
+    <div className="collage mx-auto w-full max-w-[1160px] !pb-4 !pl-4">
       <p className="px-1 text-body leading-[1.55] text-muted-foreground" style={{ gridColumn: "span 12 / span 12" }}>
         Let your own AI assistant or your own program read AlphaDesk's data <strong className="text-foreground">as you</strong>,
         on the market-data keys you have connected. It is read-only: nothing here can place an order or change anything

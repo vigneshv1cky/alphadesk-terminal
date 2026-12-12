@@ -216,3 +216,16 @@ test("settled boxes with locked tiles never overlap, over many random boards", (
     }
   }
 })
+
+test("a board with a wider left inset keeps its tiles inside it, and a symmetric one is unchanged", () => {
+  const sym = { width: 1184, pad: 20, gap: 20 }
+  const wide = { width: 1184, pad: 44, padRight: 20, gap: 20 }
+  assert.equal(unitW(sym), (1184 - 40 + 20) / 48)
+  assert.equal(unitW(wide), (1184 - 64 + 20) / 48)
+  const full = toRect({ x: 0, y: 0, w: 48, h: 20 }, wide)
+  assert.equal(full.left, 44)
+  assert.ok(Math.abs(full.left + full.width - (1184 - 20)) < 1e-9, "the last column ends at the right inset")
+  // a rectangle read back from the page gives the box it came from
+  const b = { x: 5, y: 9, w: 17, h: 22 }
+  assert.deepEqual(fromRect(toRect(b, wide), wide), b)
+})

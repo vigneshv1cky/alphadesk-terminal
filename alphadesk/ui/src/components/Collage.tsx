@@ -94,6 +94,7 @@ export function Collage({ layout, className, children }: {
     return {
       width: el.clientWidth,
       pad: parseFloat(cs.paddingLeft) || GUTTER,
+      padRight: parseFloat(cs.paddingRight) || GUTTER,
       gap: parseFloat(cs.columnGap) || GUTTER,
       padTop: parseFloat(cs.paddingTop) || 0,
     }
@@ -104,7 +105,7 @@ export function Collage({ layout, className, children }: {
     const measure = () => {
       const next = read()
       if (!next) return
-      setCanvas(c => (c && c.width === next.width && c.pad === next.pad && c.gap === next.gap && c.padTop === next.padTop ? c : next))
+      setCanvas(c => (c && c.width === next.width && c.pad === next.pad && c.padRight === next.padRight && c.gap === next.gap && c.padTop === next.padTop ? c : next))
     }
     measure()
     const ro = new ResizeObserver(measure)

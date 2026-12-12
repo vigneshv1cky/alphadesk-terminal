@@ -764,7 +764,7 @@ export default function AccountPage() {
   // it and left it floating. That air is the board's rule, not this page's.
   return (
     <div className="flex min-h-full flex-col">
-    <div className="collage mx-auto w-full max-w-[1160px] !pb-4">
+    <div className="collage mx-auto w-full max-w-[1160px] !pb-4 !pl-4">
       {open ? (
         // An open instance acts as its one local account: keys work the same.
         <p className="px-1 text-body leading-[1.5] text-muted-foreground" style={{ gridColumn: "span 12 / span 12" }}>
