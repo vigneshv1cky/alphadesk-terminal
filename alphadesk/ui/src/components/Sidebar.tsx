@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { NavLink, useLocation, useNavigate } from "react-router-dom"
 import { Activity, Building2, CalendarDays, CalendarRange, ChartCandlestick, ChevronDown, ChevronLeft, FileText, Layers3, LayoutGrid, LineChart, MessageSquare, Newspaper, Plus, LayoutDashboard, Plug, Star, UserRound,
 } from "lucide-react"
-import { useAuthMe, useRail, useThemes } from "@/lib/queries"
-import { useBoardSymbols } from "@/lib/boardSymbols"
-import { boardStories, useNewsSeen } from "@/lib/newsSeen"
+import { useAuthMe, useThemes } from "@/lib/queries"
 import { useNarrowViewport } from "@/lib/viewport"
 import { useMyViews } from "@/lib/customViews"
 import { WidgetLibraryDialog } from "@/components/WidgetLibrary"
@@ -103,19 +101,6 @@ function SectionHeader({ label, open, onToggle, className, children }: {
   )
 }
 
-/** Stories about the board's stocks published since the News page was last
- * open (lib/newsSeen) — 0 while it is open, since it keeps the mark moving. */
-function useBoardNewsCount(): number {
-  const { symbols } = useBoardSymbols()
-  const rail = useRail(symbols)
-  const seen = useNewsSeen()
-  const { pathname } = useLocation()
-  // The rail's stories carry identity only — id, tickers, time — which is
-  // all the mark comparison needs; the headlines stay on the News page.
-  if (pathname.startsWith("/news") || !rail.data) return 0
-  return boardStories(rail.data.stories, symbols, seen).fresh.size
-}
-
 /** The rail's own keys (lib/railKeys): the arrows, Home and End step through
  * every stop in the rail, and Space opens a row as Enter does. Tab is left
  * alone, so every row and control stays a Tab stop. The basket search keeps
@@ -192,7 +177,6 @@ export function Sidebar() {
     void mine.create(name, ids.join(",")).then(id =>
       navigate(`/views/${id}`, { state: { compose: true } }))
   }
-  const boardNews = useBoardNewsCount()
   const { data: themesData } = useThemes()
   const { data: me } = useAuthMe()
   const themes = themesData?.themes ?? []
@@ -257,9 +241,6 @@ export function Sidebar() {
           >
             <span className="relative">
               <Icon className="h-[15px] w-[15px]" aria-hidden="true" />
-              {to === "/news" && boardNews > 0 && (
-                <span className="absolute -right-[5px] -top-[4px] h-[7px] w-[7px] rounded-full bg-accent" aria-label={`${boardNews} new stories about your board`} />
-              )}
             </span>
           </NavLink>
         ))}
@@ -301,20 +282,14 @@ export function Sidebar() {
           short window they used to push the footer out of the rail. */}
       <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {/* No counts beside the views or the baskets (2026-09-18, the owner's
-          call): the rail names places. The one number left is "N new" on
-          News, an alert rather than a count. */}
+          call): the rail names places. The one number left, "N new" on News,
+          went on 2026-12-12 (the owner), with the New mark on the stories. */}
       {viewsOpen && VIEWS.map(({ to, label, Icon }) => (
         <NavLink key={to} to={to} className={({ isActive }) => rowCls(isActive, "h-[32px]")}>
           {({ isActive }) => (
             <>
               <Icon className={`h-[15px] w-[15px] shrink-0 ${isActive ? "text-accent" : "text-muted-foreground"}`} aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{label}</span>
-              {to === "/news" && boardNews > 0 ? (
-                <span className="num shrink-0 rounded-sm bg-accent px-1 text-label font-bold text-accent-foreground"
-                      title={`${boardNews} new ${boardNews === 1 ? "story" : "stories"} about stocks on your board since you last opened News`}>
-                  {boardNews} new
-                </span>
-              ) : null}
             </>
           )}
         </NavLink>

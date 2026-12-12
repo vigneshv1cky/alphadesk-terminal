@@ -17,7 +17,6 @@ import { watch } from "@/lib/liveStream"
  */
 export const keys = {
   earnings: ["earnings"] as const,
-  rail: (symbols: string[]) => ["rail", symbols.join(",")] as const,
   news: ["news"] as const,
   system: ["system"] as const,
   tape: ["tape"] as const,
@@ -154,17 +153,6 @@ export const useFundamentals = (symbol: string, period: MetricPeriod) =>
     queryFn: ({ signal }) => on(signal).fundamentals(symbol, period),
     enabled: !!symbol,
     staleTime: 5 * 60_000,
-  })
-
-/** The left rail's counts. One small response a minute, in place of the
- * screener window, the earnings week and the news list, which the rail used
- * to pull on every page for three numbers (2026-09-16). */
-export const useRail = (symbols: string[]) =>
-  useQuery({
-    queryKey: keys.rail(symbols),
-    queryFn: ({ signal }) => on(signal).rail(symbols),
-    refetchInterval: 60_000,
-    staleTime: 30_000,
   })
 
 /** The reader's news window. Reread when their real-time feed stores a

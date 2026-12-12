@@ -7,7 +7,7 @@ import { HeadlineTickers } from "@/components/HeadlineTickers"
 import { NewsReader } from "@/components/NewsReader"
 import { on, api, type NewsArticle } from "@/lib/api"
 import { useBoardSymbols } from "@/lib/boardSymbols"
-import { boardStories, markSeen, readSeen } from "@/lib/newsSeen"
+import { boardStories } from "@/lib/newsSeen"
 import { useNews } from "@/lib/queries"
 import { vendorLabel } from "@/lib/vendors"
 import { storyKind, KIND_LABEL, type StoryKind } from "@/lib/newsKind"
@@ -270,12 +270,12 @@ export default function NewsPage() {
     win.scrollToIndex(i)
   }, [openId, shown, win])
 
-  // Stories about the board's stocks stand out, and those published since the
-  // last visit are marked new (2026-09-15). The mark is read once when the
-  // page opens, so this visit's highlights hold while it is open, and moved
-  // to now whenever the list changes, so the rail's count clears here.
-  const [seenAtOpen] = useState(readSeen)
-  const board = useMemo(() => boardStories(articles, boardSymbols, seenAtOpen), [articles, boardSymbols, seenAtOpen])
+  // Stories about the board's stocks stand out with a bar at their edge. They
+  // used to carry a red "New" mark as well when published since the last visit
+  // (2026-09-15); that was REMOVED 2026-12-12 (the owner: "remove this, we have
+  // filter for that anyways" — the On my board filter is the way to see them).
+  // The rail's "N new" went with it (2026-12-12), so nothing records visits.
+  const board = useMemo(() => boardStories(articles, boardSymbols, null), [articles, boardSymbols])
 
   // One request serves the counts here, the list when a filings scope is
   // picked, and the "Just filed" panel beside it — they share a query key.
@@ -301,13 +301,12 @@ export default function NewsPage() {
     },
     {
       id: "board",
-      label: `On my board${board.onBoard.size ? ` · ${board.onBoard.size}` : ""}${board.fresh.size ? ` (${board.fresh.size} new)` : ""}`,
+      label: `On my board${board.onBoard.size ? ` · ${board.onBoard.size}` : ""}`,
       off: boardSymbols.length === 0,
       why: boardSymbols.length ? `Only stories naming ${boardSymbols.join(", ")}` : "Add chips to the board to use this",
     },
   ]
 
-  useEffect(() => { if (data) markSeen() }, [data])
   const closeStory = () => {
     const next = new URLSearchParams(params)
     next.delete("article")
@@ -465,10 +464,6 @@ export default function NewsPage() {
                     className={`block w-full px-3 py-3 text-left`}
                   >
                     <span className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-label font-medium">
-                      {board.fresh.has(a.article_id) && (
-                        <span className="bg-accent px-1 text-label font-bold text-accent-foreground"
-                              title="New since your last visit, about a stock on your board">New</span>
-                      )}
                       <HeadlineTickers symbols={a.tickers} />
                       {/* WHAT IT IS, BEFORE READING IT (2026-09-29). Muted and
                           after the tickers: it is an aid to skimming, not a
