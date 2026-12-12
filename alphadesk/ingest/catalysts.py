@@ -154,8 +154,8 @@ def _social(router: Any, limit: int) -> list[dict]:
 #: has. THE REASON THIS EXISTS: each feed reaches an outside service — five
 #: EDGAR pages and three government ones — and a cold call ran well past a
 #: minute on one request worker. This service has been taken down twice by a
-#: slow endpoint holding workers until Cloud Run killed them (see
-#: app/dashboard.py's note on /api/rail), and a tile that polls every minute
+#: slow endpoint holding workers until Cloud Run killed them (the left
+#: rail's counts route, removed 2026-12-12), and a tile that polls every minute
 #: is exactly the shape that did it. The underlying feeds cache for minutes,
 #: so the first visit is short a feed or two and the next one is whole.
 DEADLINE_S = 6.0
@@ -231,7 +231,8 @@ def tape(limit: int = 60, feeds: list[str] | None = None) -> dict:
     # A POOL THREAD DOES NOT INHERIT THE READER (identity.py, deliberately),
     # and two of these feeds resolve the reader's own vendors. Stamping it on
     # the thread is what ingest/background_fill.py does, and forgetting it is
-    # what broke /api/rail the day after its own deadline landed.
+    # what broke the left rail's counts route (since removed) the day after its
+    # own deadline landed.
     uid = request_user()
 
     def run(fn):
