@@ -72,7 +72,7 @@ export default function EarningsPage() {
             <Widget
               span={12}
               title="Earnings calendar"
-              subtitle="every company that reported, from its own SEC filing — newest first"
+              subtitle="past days from SEC filings · today and ahead from your calendars and press releases"
               // The panel scrolls, not the page — which is what lets the column
               // header stay put. As tall as the screen allows (2026-09-11, the
               // reader's call), but no taller than the day: a number is a cap

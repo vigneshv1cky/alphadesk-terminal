@@ -299,10 +299,11 @@ export interface EarningsWeek {
   /** Lookups still running in the background for a busy week: companies whose
    * usual report time, and whose press releases, are not in yet. */
   pending?: { timing?: number; announcements?: number }
-  /** "edgar" when the week is a RESULTS FEED built from SEC filings alone:
-   * complete about what reported, silent about what is coming, and carrying
-   * no analyst estimates because no filing contains one. */
-  source?: "edgar"
+  /** "edgar" for a SEC-filings-only week; "hybrid" (2026-12-13) when past
+   * days are SEC-filed results and today/future days include expected
+   * reporters from connected calendars and press releases, still with no
+   * consensus estimates. */
+  source?: "edgar" | "hybrid"
   /** The reader's connected calendar vendors. Empty means this week was built
    * from SEC filings alone — see below. */
   calendar_vendors?: string[]

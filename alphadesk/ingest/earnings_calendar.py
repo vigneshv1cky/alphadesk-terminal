@@ -1503,6 +1503,119 @@ def reported_week(start: Optional[str] = None) -> dict:
             "today": now_et().date().isoformat(), "days": days, "pending": {},
             "source": "edgar", "calendar_vendors": [], "forward_available": False}
 
+
+def hybrid_week(start: Optional[str] = None) -> dict:
+    """HYBRID EARNINGS WEEK BY DATE (2026-12-13, the owner: "can u also show
+    stocks which might release earnings instead of just ones which already
+    released?").
+
+    Revises the 2026-09-28 EDGAR-only calendar without bringing back its two
+    failure modes (33% ghost vendor rows on past days, and consensus EPS
+    estimates on the Earnings tab):
+
+    - Strictly PAST days (< today ET) come from SEC filings alone
+      (`reported_between`), so expired vendor projections never linger as
+      ghost rows and past weeks make zero calendar-vendor calls.
+    - TODAY and FUTURE days (>= today ET) include expected reporters from the
+      reader's connected calendar vendors and company wire press releases
+      (`rows_between`), overlaid with authoritative SEC-filed rows for any
+      company that already filed today (keeping its accession, form and
+      post-release price reaction).
+    - Consensus EPS estimates and surprise are stripped on every row (those
+      stay on the Analysis page), and any symbol that already filed earlier
+      in the week is not repeated on a lagged vendor date later in the week.
+    """
+    from alphadesk.config import now_et
+    from alphadesk.providers import get_prices
+
+    anchor = date.fromisoformat(start) if start else now_et().date()
+    sunday = anchor - timedelta(days=anchor.isoweekday() % 7)
+    saturday = sunday + timedelta(days=6)
+    today_d = now_et().date()
+    today = today_d.isoformat()
+
+    router = get_prices()
+    owner = router.owner
+    cache_key = ("hybrid", owner, sunday.isoformat())
+    import time as _time
+    hit = _week_cache.get(cache_key)
+    if hit and _time.time() - hit[0] < WEEK_KEEP_S:
+        return hit[1]
+
+    calendars = list(router._order("earnings_calendar", "earnings_calendar") or [])
+    pending: dict[str, int] = {}
+    rows: list[dict] = []
+    filed_syms: set[str] = set()
+
+    # 1. Past days (< today): strictly SEC-filed results, zero vendor calls.
+    if sunday < today_d:
+        past_end = min(saturday, today_d - timedelta(days=1))
+        past_rows = reported_between(sunday.isoformat(), past_end.isoformat())
+        rows.extend(past_rows)
+        filed_syms.update(r["symbol"].upper() for r in past_rows)
+
+    # 2. Today and future days (>= today): SEC filings already landed today,
+    #    plus expected reporters from connected calendars & press releases.
+    if saturday >= today_d:
+        today_filed: list[dict] = []
+        if sunday <= today_d <= saturday:
+            today_filed = reported_between(today, today)
+            rows.extend(today_filed)
+            filed_syms.update(r["symbol"].upper() for r in today_filed)
+
+        future_start = max(sunday, today_d)
+        expected = rows_between(future_start.isoformat(), saturday.isoformat(), pending=pending)
+        cleaned_expected: list[dict] = []
+        for r in expected:
+            sym = r["symbol"].upper()
+            if sym in filed_syms:
+                continue
+            # Consensus forecasts and vendor actuals without an SEC filing belong
+            # on the Analysis page, never here; recompute evidence afterwards so
+            # an unfiled vendor actual cannot outrank corroborated upcoming names.
+            clean = dict(r)
+            for k in ("eps_estimate", "eps_actual", "surprise_pct", "estimate_count",
+                      "placeholder_actual", "eps_estimate_unadjusted", "split_note",
+                      "actual_at", "actual_basis"):
+                clean[k] = None
+            clean["evidence"] = evidence_of(clean)
+            clean.setdefault("move_pct", None)
+            clean.setdefault("move_high_pct", None)
+            clean.setdefault("move_low_pct", None)
+            cleaned_expected.append(clean)
+        cleaned_expected.sort(key=lambda r: (
+            r["report_date"], evidence_rank(r),
+            r.get("market_cap") is None, -(r.get("market_cap") or 0),
+            -(r.get("liquidity") or 0), r["symbol"],
+        ))
+        rows.extend(cleaned_expected)
+
+    by_day: dict[str, list[dict]] = {}
+    for r in rows:
+        by_day.setdefault(r["report_date"][:10], []).append(r)
+    days = []
+    for i in range(7):
+        d = sunday + timedelta(days=i)
+        key = d.isoformat()
+        day_rows = by_day.get(key, [])
+        days.append({"date": key, "weekday": d.strftime("%a"), "count": len(day_rows), "rows": day_rows})
+
+    built = {
+        "start": sunday.isoformat(),
+        "end": saturday.isoformat(),
+        "today": today,
+        "days": days,
+        "pending": pending,
+        "source": "hybrid",
+        "calendar_vendors": calendars,
+        "forward_available": bool(calendars),
+    }
+    if not any(pending.values()):
+        if len(_week_cache) > 400:
+            _week_cache.clear()
+        _week_cache[cache_key] = (_time.time(), built)
+    return built
+
 def _base_close(bars: list[dict], day: str, session: str | None) -> float | None:
     """The last close struck BEFORE the market could read the report.
 
