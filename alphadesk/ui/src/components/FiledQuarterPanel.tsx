@@ -10,8 +10,12 @@
  * reported" is a claim this data cannot support: XBRL lands with the 10-Q,
  * which can trail the 8-K by weeks, and an Item 2.02 8-K is sometimes a
  * guidance update carrying no period at all (Gray Media, 2026-09-28). */
-import { Empty } from "@/components/terminal"
-import { useEarningsFiled } from "@/lib/queries"
+import { useEffect } from "react"
+import { useMutation } from "@tanstack/react-query"
+import { Sparkles } from "lucide-react"
+import { Btn, Empty } from "@/components/terminal"
+import { api } from "@/lib/api"
+import { useEarningsFiled, useUserKeys } from "@/lib/queries"
 import { QueryFailure } from "@/components/KeyPrompt"
 
 /** A DOLLAR SIGN ONLY WHERE THE COMPANY FILED DOLLARS. Novo Nordisk reports
@@ -87,14 +91,105 @@ function day(d?: string | null): string {
 
 export function FiledQuarterPanel({ symbol, reportDate }: { symbol: string; reportDate?: string }) {
   const { data, isPending, isError, error } = useEarningsFiled(symbol, reportDate)
+  const { data: userKeys } = useUserKeys()
+  const aiOn = Boolean(userKeys?.ai_enabled)
+  const extract = useMutation({
+    mutationFn: () => api.earningsFiledExtract(symbol, reportDate),
+  })
+  useEffect(() => {
+    extract.reset()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, reportDate])
+
   if (isPending) return <Empty>loading…</Empty>
   if (isError) return <QueryFailure error={error}>the filed figures could not be read</QueryFailure>
   if (!data) return <Empty>the filed figures could not be read</Empty>
 
+  const needsRelease = !data.metrics.length || data.covers_report === false
+  const extracted = extract.data
+
+  const releaseBlock = aiOn && needsRelease ? (
+    <div className="border-t border-row-rule px-3 py-2.5">
+      {!extracted ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-caption text-muted-foreground">
+            Same-day 8-K or 6-K release figures can be extracted with verbatim filing citations.
+          </span>
+          <Btn size="sm" variant="strong" disabled={extract.isPending} onClick={() => extract.mutate()}>
+            <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
+            {extract.isPending ? "Reading filing" : "Read release filing"}
+          </Btn>
+        </div>
+      ) : !extracted.found ? (
+        <p className="text-caption text-muted-foreground">
+          {extracted.note ?? "No citation-verified earnings figures were found in the recent SEC release."}
+        </p>
+      ) : (
+        <div>
+          <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-caption">
+            <span className="font-semibold text-foreground">
+              {extracted.period_label ?? `From ${extracted.form ?? "SEC release"}`}
+            </span>
+            {extracted.filed_on && <span className="text-muted-foreground">filed {day(extracted.filed_on)}</span>}
+            {extracted.source_url && (
+              <a href={extracted.source_url} target="_blank" rel="noopener noreferrer"
+                 className="ml-auto text-accent-700 hover:underline">
+                {extracted.form ?? "SEC filing"} on EDGAR ↗
+              </a>
+            )}
+          </div>
+          {(extracted.items?.length ?? 0) > 0 && (
+            <table className="w-full table-fixed border-separate border-spacing-0 text-body">
+              <thead>
+                <tr>
+                  <th className="border-b border-row-rule bg-panel px-2 py-1.5 text-left text-label font-medium text-muted-foreground">Release figure (verified quote on hover)</th>
+                  <th className="w-[120px] border-b border-row-rule bg-panel px-2 py-1.5 text-right text-label font-medium text-muted-foreground">Reported</th>
+                  <th className="w-[120px] border-b border-row-rule bg-panel px-2 py-1.5 text-right text-label font-medium text-muted-foreground">Prior</th>
+                </tr>
+              </thead>
+              <tbody>
+                {extracted.items!.map((it, idx) => (
+                  <tr key={idx} className="hover:bg-foreground/5" title={`Verbatim in filing: “${it.quote}”`}>
+                    <td className="truncate border-b border-row-rule px-2 py-1.5">{it.label}</td>
+                    <td className="tnum border-b border-row-rule px-2 py-1.5 text-right font-semibold">{it.value}</td>
+                    <td className="tnum border-b border-row-rule px-2 py-1.5 text-right text-muted-foreground">{it.prior ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {(extracted.guidance?.length ?? 0) > 0 && (
+            <div className="mt-2">
+              <div className="mb-1 text-label font-medium text-muted-foreground">Company guidance (verbatim quote on hover)</div>
+              <ul className="space-y-1 text-caption">
+                {extracted.guidance!.map((g, idx) => (
+                  <li key={idx} title={`Verbatim in filing: “${g.quote}”`} className="flex justify-between gap-2 border-b border-row-rule pb-1">
+                    <span className="text-muted-foreground">{g.label}</span>
+                    <span className="tnum font-semibold text-foreground">{g.value}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      {extract.isError && (
+        <p className="mt-1.5 text-caption text-loss">
+          Could not read the release filing — {String((extract.error as Error)?.message ?? extract.error)}
+        </p>
+      )}
+    </div>
+  ) : null
+
   // An empty answer says what the SEC holds, never that the company was
   // silent -- invariant 8's rule about empty panels, on a keyless source.
   if (!data.metrics.length) {
-    return <Empty>{data.note ?? "SEC EDGAR holds no quarterly figures for this filer."}</Empty>
+    return (
+      <div>
+        <Empty>{data.note ?? "SEC EDGAR holds no quarterly figures for this filer."}</Empty>
+        {releaseBlock}
+      </div>
+    )
   }
 
   return (
@@ -161,6 +256,7 @@ export function FiledQuarterPanel({ symbol, reportDate }: { symbol: string; repo
           ))}
         </tbody>
       </table>
+      {releaseBlock}
     </div>
   )
 }

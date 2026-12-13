@@ -80,7 +80,7 @@ read_env() {          # read one NAME=value from the project .env as text, never
 }
 keep() { printf -v "V_$1" '%s' "$2"; names+=("$1"); }
 val() { local var="V_$1"; printf '%s' "${!var}"; }
-for name in FMP_API_KEY FINNHUB_API_KEY POLYGON_API_KEY ALPHAVANTAGE_API_KEY ALPACA_API_KEY ALPACA_SECRET_KEY; do
+for name in FMP_API_KEY FINNHUB_API_KEY POLYGON_API_KEY ALPHAVANTAGE_API_KEY ALPACA_API_KEY ALPACA_SECRET_KEY ALPHADESK_AI_API_KEY; do
   if v="$(read_env "$name")"; then keep "$name" "$v"; fi
 done
 have() { local n; for n in ${names[@]+"${names[@]}"}; do [[ "$n" == "$1" ]] && return 0; done; return 1; }

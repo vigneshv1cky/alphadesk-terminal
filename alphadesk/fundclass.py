@@ -151,7 +151,8 @@ def _positive_centre():
     they give is kept."""
     from alphadesk import semantic
     from alphadesk.ledger import store
-    rows = store.fund_examples("single", MAX_EXAMPLES, semantic.MODEL_ID)
+    mid = semantic.active_model_id()
+    rows = store.fund_examples("single", MAX_EXAMPLES, mid)
     if len(rows) < MIN_POSITIVES:
         return None
     vecs = [semantic.unpack(v) for _, v in rows if v]
@@ -159,7 +160,7 @@ def _positive_centre():
     if missing:
         fresh = semantic.encode(missing)
         if fresh:
-            store.save_fund_vectors(semantic.MODEL_ID,
+            store.save_fund_vectors(mid,
                                     [(n, semantic.pack(v)) for n, v in zip(missing, fresh)])
             vecs.extend(fresh)
     if len(vecs) < MIN_POSITIVES:
@@ -237,7 +238,7 @@ def classify_pending(limit: int = 16) -> int:
     Called only from the idle worker."""
     from alphadesk import semantic
     from alphadesk.ledger import store
-    if semantic.model() is None:
+    if not semantic.ready():
         return 0
     names = store.pending_fund_names(limit, grace_s=RECORD_GRACE_S)
     if not names:
@@ -256,7 +257,7 @@ def classify_pending(limit: int = 16) -> int:
         # it is not asked again every cycle; the fallback then decides it.
         # Its numbers are kept either way, so a later margin costs no reading.
         rows.append((name, verdict_for(margin) or "unclear", margin, semantic.pack(v)))
-    store.save_fund_verdicts(semantic.MODEL_ID, rows)
+    store.save_fund_verdicts(semantic.active_model_id(), rows)
     log.info("fund classifier: %d names (%s)", len(rows),
              ", ".join(f"{v}×{sum(1 for r in rows if r[1] == v)}" for v in ("single", "sector", "unclear")))
     return len(rows)

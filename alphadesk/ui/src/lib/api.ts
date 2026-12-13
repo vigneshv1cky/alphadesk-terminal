@@ -589,6 +589,32 @@ export interface SystemInfo {
   }
 }
 
+export interface NewsExplain {
+  article_id: string
+  model: string
+  cached?: boolean
+  plain_english: string
+  key_facts: string[]
+  jargon: { term: string; meaning: string }[]
+  primary_tickers: string[]
+}
+
+export interface ExtractedRelease {
+  symbol: string
+  found: boolean
+  form?: string | null
+  filed_on?: string | null
+  accession?: string | null
+  source_url?: string | null
+  period_label?: string | null
+  currency?: string
+  items?: { label: string; value: string; prior?: string | null; quote: string }[]
+  guidance?: { label: string; value: string; quote: string }[]
+  model?: string
+  cached?: boolean
+  note?: string | null
+}
+
 /** A 401 from any DATA route means the session ended (or never was) on a
  * gated instance — one event, and the shell swaps to the login screen. The
  * auth routes themselves are excluded: a wrong password is a form error,
@@ -1497,6 +1523,8 @@ export const api = {
     /** True when this instance sets keys and sources in the server's settings
      * and refuses every change here (2026-12-12). */
     locked?: boolean
+    /** True when ALPHADESK_AI_API_KEY is configured for on-demand reader tools (2026-12-13). */
+    ai_enabled?: boolean
     keys: UserKeyRow[]
     /** Feeds with stories still in the store that you no longer have a key
      * for — they age out at `news_keep_days`. Named so a publisher in the
@@ -1599,6 +1627,8 @@ export const api = {
    * read from the linked page when switched on. Query form carries IDs that
    * include slashes or colons (FMP URLs, TradingView IDs). */
   newsStory: (id: string) => get<NewsArticle>(`/api/news/story?id=${encodeURIComponent(id)}`),
+  newsExplain: (articleId: string) =>
+    post<NewsExplain>("/api/news/explain", { article_id: articleId }),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>
@@ -1627,6 +1657,8 @@ export const api = {
     get<EarningsWeek>(`/api/earnings/week${start ? `?start=${start}` : ""}`),
   earningsFiled: (symbol: string, on?: string) =>
     get<FiledQuarter>(`/api/earnings/filed/${encodeURIComponent(symbol)}${on ? `?on=${on}` : ""}`),
+  earningsFiledExtract: (symbol: string, on?: string) =>
+    post<ExtractedRelease>(`/api/earnings/filed/${encodeURIComponent(symbol)}/extract${on ? `?on=${encodeURIComponent(on)}` : ""}`, {}),
   earningsContext: (symbol: string) =>
     get<EarningsContext>(`/api/earnings/context/${encodeURIComponent(symbol)}`),
   earningsHistory: (symbol: string) =>
