@@ -556,6 +556,53 @@ def api_news_explain(body: dict):
         raise HTTPException(503, str(exc)) from None
 
 
+@app.post("/api/filings/explain")
+def api_filing_explain(body: dict):
+    """On-demand plain-English & dilution breakdown for an SEC filing URL
+    (2026-12-13). Only https://www.sec.gov/ URLs allowed; cached per filing."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import filing_explain
+    b = body or {}
+    url = str(b.get("url") or "").strip()
+    if not url:
+        raise HTTPException(422, "url is required")
+    owner = request_user() or "shared"
+    try:
+        return filing_explain.explain_filing(
+            url,
+            form=str(b.get("form") or "").strip()[:32],
+            company=str(b.get("company") or "").strip()[:120],
+            accession=str(b.get("accession") or "").strip()[:40],
+            owner=owner,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
+@app.post("/api/symbol/{symbol}/why-moving")
+def api_symbol_why_moving(symbol: str):
+    """On-demand catalyst brief grounded strictly in the reader's recent news
+    (72h) and SEC EDGAR filings (14d) for `symbol` (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import mover_brief
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    try:
+        return mover_brief.why_moving(sym, owner)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
 def _clean_screen(raw: dict | None) -> dict | None:
     if not isinstance(raw, dict):
         return None

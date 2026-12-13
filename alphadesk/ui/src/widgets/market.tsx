@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import { ChevronLeft, ChevronRight, Sparkles, X } from "lucide-react"
 import { useSearchParams } from "react-router-dom"
-import { useQuery } from "@tanstack/react-query"
-import { on, type CategoryMoverRow, type MoverCategory, type MoverPeriod } from "@/lib/api"
-import { usePrefetchChart, useQuote } from "@/lib/queries"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { api, on, type CategoryMoverRow, type MoverBrief, type MoverCategory, type MoverPeriod } from "@/lib/api"
+import { usePrefetchChart, useQuote, useUserKeys } from "@/lib/queries"
 import { useCryptoTicks } from "@/lib/liveCrypto"
 import { QueryFailure } from "@/components/KeyPrompt"
 import { isNeedsKey } from "@/lib/api"
@@ -14,7 +14,7 @@ import { KeyStatisticsPanel } from "@/components/KeyStatistics"
 import { SessionHighPanel } from "@/components/SessionHigh"
 import { moneyIn, moneyOut } from "@/lib/floors"
 import { useLiveTrade } from "@/lib/live"
-import { Empty, Flash, Table, TD, TH, THead, TR, Widget, btnCls, menuHeadCls } from "@/components/terminal"
+import { Btn, Empty, Flash, Table, TD, TH, THead, TR, Widget, btnCls, menuHeadCls } from "@/components/terminal"
 import { cn } from "@/lib/utils"
 import { registerWidget } from "@/widgets/registry"
 import { RelatedFundsTile } from "@/components/RelatedFunds"
@@ -76,6 +76,18 @@ export function EquityOverview() {
   const [params] = useSearchParams()
   const symbol = (params.get("symbol") || "").toUpperCase()
   const { data: q, isPending, error } = useQuote(symbol)
+  const { data: userKeys } = useUserKeys()
+  const aiOn = Boolean(userKeys?.ai_enabled)
+  const [brief, setBrief] = useState<{ symbol: string; data: MoverBrief } | null>(null)
+  const why = useMutation({
+    mutationFn: (sym: string) => api.whyMoving(sym),
+    onSuccess: (data, sym) => setBrief({ symbol: sym, data }),
+  })
+  useEffect(() => {
+    why.reset()
+    setBrief(cur => (cur?.symbol === symbol ? cur : null))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol])
   const { tick } = useLiveTrade(symbol)
 
   if (!symbol) {
@@ -123,8 +135,20 @@ export function EquityOverview() {
   const changePct = fresh != null && prev ? ((fresh - prev) / prev) * 100 : q.change_pct
 
   const up = (change ?? 0) >= 0
+  const activeBrief = brief?.symbol === q.symbol ? brief.data : null
+  const sourceById = new Map((activeBrief?.sources ?? []).map(s => [s.id, s]))
   return (
-    <Widget span={4} symbol={q.symbol} title="Equity Overview">
+    <Widget
+      span={4}
+      symbol={q.symbol}
+      title="Equity Overview"
+      actions={aiOn ? (
+        <Btn size="sm" variant="strong" disabled={why.isPending} onClick={() => why.mutate(q.symbol)}>
+          <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
+          {why.isPending ? "Checking" : "Why moving?"}
+        </Btn>
+      ) : undefined}
+    >
       {/* pt, because the quote block opens with prose rather than a ruled
           row — text sitting flush against the header's 2px rule reads as
           clipped, where a table head brings its own padding. */}
@@ -151,6 +175,47 @@ export function EquityOverview() {
             </span>
           )}
         </div>
+        {why.isError && (
+          <p className="mt-2 text-caption text-loss">
+            Could not check catalysts — {String((why.error as Error)?.message ?? why.error)}
+          </p>
+        )}
+        {activeBrief && (
+          <div className="mt-2.5 rounded-md border border-card-border bg-panel px-2.5 py-2 text-caption">
+            <div className="mb-1 flex items-center justify-between gap-2 text-label text-muted-foreground">
+              <span className="font-semibold text-foreground">
+                Catalyst brief · {activeBrief.news_count} news · {activeBrief.filing_count} filings
+              </span>
+              <button type="button" aria-label="Close brief" onClick={() => setBrief(null)}
+                      className="text-muted-foreground hover:text-foreground">
+                <X className="h-[12px] w-[12px]" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="leading-[1.45] text-foreground">{activeBrief.summary}</p>
+            {activeBrief.bullets.length > 0 && (
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 leading-[1.4] text-foreground">
+                {activeBrief.bullets.map((b, i) => (
+                  <li key={i}>
+                    <span>{b.text}</span>{" "}
+                    {b.source_ids.map(sid => {
+                      const src = sourceById.get(sid)
+                      if (!src) return null
+                      return src.url ? (
+                        <a key={sid} href={src.url} target="_blank" rel="noopener noreferrer"
+                           title={`${src.title} (${src.at})`}
+                           className="ml-1 inline-block text-label font-semibold text-accent-700 hover:underline">
+                          [{src.label}]
+                        </a>
+                      ) : (
+                        <span key={sid} className="ml-1 text-label text-muted-foreground">[{src.label}]</span>
+                      )
+                    })}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
       <Row label="Previous Close" value={num(q.previous_close)} />
       <Row label="Open" value={num(q.open)} />
