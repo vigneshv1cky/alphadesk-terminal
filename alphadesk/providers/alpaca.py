@@ -10,10 +10,14 @@ What a FREE Alpaca key serves, measured the same day on a basic-plan key:
     delayed. One tape either way — no IEX bars are stitched onto SIP bars,
     which is the volume-scale mixing that drew 2,000x spikes once.
   * The overnight session, unioned onto intraday series. It was Blue Ocean's
-    alone ("boats") until five NMS exchanges joined the night on 2026-12-06;
-    the two feeds do not overlap, so the consolidated print is read first and
-    the overnight venue fills only what it has nothing for (see
-    _overnight_trades, measured 2026-12-07).
+    alone ("boats") until five NMS exchanges joined the night on 2026-12-06.
+    Since then the consolidated tape carries the night from 21:00, the ATSs'
+    trades included (as reported prints), so the two feeds OVERLAP there
+    (99.9% of Blue Ocean's 21:00–04:00 prints are also on the tape, measured
+    2026-12-12); the overnight feed adds the 20:00–21:00 hour and the newest
+    minutes a free key's hold-back leaves off the tape. The consolidated print
+    is read first and the overnight venue fills only what it has nothing for
+    (see _overnight_trades); the two are never added.
   * Snapshots on the IEX feed: the live last trade and quote from one
     exchange, which is what a live price tag needs.
   * The screener: most active by volume, and the day's gainers and losers.
@@ -354,9 +358,11 @@ def apply_overnight_trades(rows: list[dict], trades: dict[str, dict]) -> int:
     session's own close, and says so (`overnight`, `extended_at`).
 
     WHICH VENUE'S PRINT IS NOT THE CALLER'S QUESTION: since 2026-12-06 the
-    night belongs to five NMS exchanges as well as the overnight ATSs, and the
-    consolidated feed carries the exchanges while the overnight feed carries
-    Blue Ocean and nothing else. `_overnight_trades` merges the two, and this
+    night belongs to five NMS exchanges as well as the overnight ATSs. The
+    consolidated feed carries the exchanges and, from 21:00, the ATSs' trades
+    as reported prints; the overnight feed carries Blue Ocean's whole night,
+    including the 20:00–21:00 hour the tape is paused. `_overnight_trades`
+    merges the two, taking the newest print and never adding them, and this
     function only decides whether the print it is handed is newer than the
     price on the row. Volume and dollars traded stay the closed session's: the
     night trades a sliver of a day and would rank nothing. Returns how many
@@ -1607,7 +1613,10 @@ class AlpacaPrices:
         Overnight equities used to be Blue Ocean's alone, so this read the
         overnight feed and that was the session. Five NMS exchanges joined the
         night that day and their prints go to the CONSOLIDATED feed, which does
-        not carry Blue Ocean: over 9pm–4am on the first 23/5 night the
+        not carry Blue Ocean under its own code ("B"; the ATSs' trades appear
+        on the tape as reported prints, "D", from 9pm, and 99.9% of Blue
+        Ocean's 9pm–4am prints were on it, measured 2026-12-12): over 9pm–4am
+        on the first 23/5 night the
         consolidated feed held 2,172 SentinelOne prints and 158,864 shares with
         no "B" print at all, while the overnight feed held 222 prints and
         12,392 shares, every one of them "B". BNAI's two reads priced the same
