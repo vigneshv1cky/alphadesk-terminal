@@ -15,7 +15,7 @@
 #      entries are added or updated; every other setting is left as it is.
 #
 # Where the keys come from: FMP_API_KEY, FINNHUB_API_KEY, POLYGON_API_KEY and
-# ALPHAVANTAGE_API_KEY from the .env in the project root (read as text, never
+# ALPHAVANTAGE_API_KEY from the main checkout's .env (read as text, never
 # run); the Alpaca key and secret from that file too if present, otherwise
 # asked for here with hidden input. Anything not found is skipped.
 #
@@ -30,6 +30,9 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
+# .env is git-ignored, so a worktree has none: read the main checkout's.
+common="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+[[ -n "$common" ]] && envroot="$(dirname "$common")" || envroot="$root"
 # shellcheck disable=SC1091
 [[ -f "$here/deploy.env" ]] && source "$here/deploy.env"
 ACCOUNT="${DEPLOY_ACCOUNT:?set DEPLOY_ACCOUNT (or scripts/deploy.env)}"
@@ -60,8 +63,8 @@ fi
 names=()
 read_env() {          # read one NAME=value from the project .env as text, never run it
   local name="$1" line
-  [[ -f "$root/.env" ]] || return 1
-  line="$(grep -E "^[[:space:]]*${name}=" "$root/.env" | tail -1 || true)"
+  [[ -f "$envroot/.env" ]] || return 1
+  line="$(grep -E "^[[:space:]]*${name}=" "$envroot/.env" | tail -1 || true)"
   [[ -n "$line" ]] || return 1
   line="${line#*=}"; line="${line%\"}"; line="${line#\"}"; line="${line%\'}"; line="${line#\'}"
   [[ -n "$line" ]] || return 1
