@@ -77,3 +77,10 @@ test("a sequence of small ticks leaves the axis exactly where it started", () =>
   }
   assert.deepEqual(held, start)
 })
+
+test("moving to a distant price level settles to the new range instead of stranding at the union (2026-12-13)", () => {
+  // NVDA Oct ($170-$243) -> Dec ($120-$147): taking the union [120, 243]
+  // squashed the visible candles into the bottom 15% of the plot.
+  const got = settleRange({ min: 170, max: 243 }, { min: 120, max: 147 })
+  assert.deepEqual(got, { min: 120, max: 147 })
+})
