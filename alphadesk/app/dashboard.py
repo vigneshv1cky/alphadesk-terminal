@@ -584,12 +584,13 @@ def api_filing_explain(body: dict):
 
 @app.post("/api/symbol/{symbol}/why-moving")
 def api_symbol_why_moving(symbol: str):
-    """On-demand catalyst brief grounded strictly in the reader's recent news
-    (72h) and SEC EDGAR filings (14d) for `symbol` (2026-12-13)."""
+    """On-demand catalyst brief grounded in the reader's news, semantic
+    matches, live symbol/web search and SEC EDGAR filings for stocks, ETFs,
+    crypto, currencies and commodities (2026-12-13)."""
     from alphadesk import ai_client
     from alphadesk.identity import request_user
     from alphadesk.ingest import mover_brief
-    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=/")[:16]
     if not sym:
         raise HTTPException(400, "bad symbol")
     owner = request_user()
@@ -597,6 +598,38 @@ def api_symbol_why_moving(symbol: str):
         raise HTTPException(401, "sign in required")
     try:
         return mover_brief.why_moving(sym, owner)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
+@app.post("/api/ai/ask-document")
+def api_ai_ask_document(body: dict):
+    """On-demand follow-up Q&A scoped strictly to the open News article,
+    SEC filing or Earnings transcript/release (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import doc_qa
+    b = body or {}
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    try:
+        return doc_qa.ask_document(
+            kind=str(b.get("kind") or "").strip().lower(),
+            question=str(b.get("question") or ""),
+            owner=owner,
+            article_id=str(b.get("article_id") or "").strip()[:400],
+            url=str(b.get("url") or "").strip()[:600],
+            symbol=str(b.get("symbol") or "").strip()[:16],
+            doc_id=str(b.get("id") or "").strip()[:400],
+            form=str(b.get("form") or "").strip()[:32],
+            company=str(b.get("company") or "").strip()[:120],
+            history=b.get("history") if isinstance(b.get("history"), list) else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     except ai_client.AIError as exc:

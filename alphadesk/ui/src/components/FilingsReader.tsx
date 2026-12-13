@@ -5,6 +5,7 @@ import { api, type FilingExplain } from "@/lib/api"
 import { useBoardSymbols } from "@/lib/boardSymbols"
 import { useUserKeys } from "@/lib/queries"
 import { Btn, Empty, btnCls } from "@/components/terminal"
+import { DocumentQA } from "@/components/DocumentQA"
 import {
   describeFiling, dayLabel, filingKey, groupByDay, moveSelection, otherTickers, timeLabel,
   type ReaderFiling,
@@ -224,6 +225,19 @@ export function FilingsReader({ rows, unavailable, groups, unlistedHidden, filte
             </div>
           )
         })()}
+        {sel.url && (
+          <DocumentQA
+            docKey={`filing:${selKey}`}
+            payload={{
+              kind: "filing",
+              url: sel.url,
+              form: sel.form,
+              company: sel.company ?? undefined,
+            }}
+            placeholder="Ask a follow-up about this SEC filing"
+            suggestions={["Any dilution, warrants or share sales?", "What are the key dollar amounts and dates?"]}
+          />
+        )}
       </div>
     </div>
   )

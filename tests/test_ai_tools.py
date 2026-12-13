@@ -390,3 +390,76 @@ def test_form4_cache_upgrades_legacy_rows_missing_plan_basis(store, monkeypatch)
     trades = insider.get_insider_trades("NVDA", limit=5)
     assert trades and trades[0]["plan_10b5_1"] is True and trades[0]["plan_basis"] == "sec_checkbox"
     assert store.insider_form4_get([acc])[acc][0]["plan_basis"] == "sec_checkbox"
+
+
+def test_mover_brief_classifies_crypto_fx_commodity_and_single_stock_etf(store, monkeypatch):
+    from datetime import datetime, timezone
+    from alphadesk.ingest import mover_brief
+
+    assert mover_brief.classify_asset("BTC-USD")[0] == "crypto"
+    assert mover_brief.classify_asset("EURUSD")[0] == "fx"
+    assert mover_brief.classify_asset("USDJPY=X")[0] == "fx"
+    assert mover_brief.classify_asset("GC=F")[0] == "commodity"
+    assert mover_brief._underlying_ticker_from_fund_name("TSLL", "Direxion Daily TSLA Bull 2X Shares") == "TSLA"
+    assert mover_brief._underlying_ticker_from_fund_name("SPY", "SPDR S&P 500 ETF Trust") is None
+
+    # Crypto uses cryptonews selector over stored window (even without exact BTC-USD tag)
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    uid = store.ensure_local_user()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    store.save_articles([
+        {"id": "c-1", "title": "Bitcoin climbs above $105,000 as spot crypto ETF inflows accelerate",
+         "summary": "Digital asset funds drew $900M in net inflows.", "source": "Reuters",
+         "url": "https://example.com/c1", "published_at": now_iso, "tickers": ["COIN"]},
+        {"id": "fx-1", "title": "Euro weakens against the dollar after ECB signals dovish rate path",
+         "summary": "EUR/USD slid 0.7% in European trading.", "source": "Reuters",
+         "url": "https://example.com/fx1", "published_at": now_iso, "tickers": []},
+    ], owner=uid)
+    monkeypatch.setattr(ai_client, "chat_json", lambda msgs, **kw: {
+        "has_catalyst": True,
+        "summary": "Driven by the matched macro/crypto headline.",
+        "bullets": [{"text": "Matched headline drove the move.", "source_ids": ["N1"]}],
+    })
+
+    btc = mover_brief.why_moving("BTC-USD", uid)
+    assert btc["has_catalyst"] is True and btc["news_count"] >= 1
+    eur = mover_brief.why_moving("EURUSD", uid)
+    assert eur["has_catalyst"] is True and eur["news_count"] >= 1
+
+
+def test_doc_qa_answers_news_and_filing_and_drops_hallucinated_quotes(store, monkeypatch):
+    import pytest
+    from alphadesk.ingest import doc_qa, edgar
+
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    uid = store.ensure_local_user()
+    store.save_articles([{
+        "id": "qa-1", "title": "Acme announces $40M warrant exercise at $5.25 per share",
+        "summary": "Holders exercised warrants at an exercise price of $5.25 per share.",
+        "source": "GlobeNewswire", "url": "https://example.com/qa1",
+        "published_at": "2026-12-13T16:00:00Z", "tickers": ["ACME"],
+    }], owner=uid)
+
+    monkeypatch.setattr(ai_client, "chat_json", lambda msgs, **kw: {
+        "answer": "The warrant exercise price is $5.25 per share.",
+        "quotes": [
+            "exercise price of $5.25 per share",
+            "hallucinated quote not in document",
+        ],
+    })
+
+    ans = doc_qa.ask_document(kind="news", question="What is the warrant price?", owner=uid, article_id="qa-1")
+    assert "$5.25" in ans["answer"]
+    assert ans["quotes"] == ["exercise price of $5.25 per share"]
+
+    with pytest.raises(ValueError):
+        doc_qa.ask_document(kind="filing", question="Dilution?", owner=uid, url="https://evil.example.com/f.htm")
+
+    monkeypatch.setattr(edgar, "fetch_filing_with_exhibits", lambda url, max_chars=28000: "The notes mature on June 15, 2031.")
+    monkeypatch.setattr(ai_client, "chat_json", lambda msgs, **kw: {
+        "answer": "The notes mature on June 15, 2031.",
+        "quotes": ["notes mature on June 15, 2031"],
+    })
+    ans_f = doc_qa.ask_document(kind="filing", question="When do notes mature?", owner=uid,
+                                url="https://www.sec.gov/Archives/edgar/data/1/n.htm")
+    assert "2031" in ans_f["answer"] and len(ans_f["quotes"]) == 1
