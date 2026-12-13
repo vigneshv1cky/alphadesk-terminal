@@ -427,6 +427,35 @@ def test_mover_brief_classifies_crypto_fx_commodity_and_single_stock_etf(store, 
     assert eur["has_catalyst"] is True and eur["news_count"] >= 1
 
 
+def test_mover_brief_reads_form_6k_excerpt_and_cleans_company_query(store, monkeypatch):
+    from datetime import datetime, timezone
+    from alphadesk.ingest import edgar, mover_brief
+
+    assert mover_brief._clean_company_query("Tantech Holdings Ltd. Class A Common Shares", "TANH") == "Tantech Holdings TANH"
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    uid = store.ensure_local_user()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(edgar, "recent_filings", lambda sym, limit=10: [
+        {"accession": "0001-26-000600", "form": "6-K", "filing_date": now_iso[:10], "items": "", "url": "https://www.sec.gov/6k.htm"},
+    ])
+    monkeypatch.setattr(edgar, "fetch_filing_with_exhibits", lambda url, max_chars=8000: (
+        "COVER PAGE ... EXPLANATORY NOTE Tantech Holdings Ltd reports interim financial results for the six months ended June 30, 2026."
+    ))
+    seen_prompt = []
+    def fake_chat(msgs, **kw):
+        seen_prompt.append(msgs[-1]["content"])
+        return {
+            "has_catalyst": True,
+            "summary": "Tantech furnished a Form 6-K reporting its interim six-month financial results.",
+            "bullets": [{"text": "Reported interim results for six months ended June 30, 2026.", "source_ids": ["F1"]}],
+        }
+    monkeypatch.setattr(ai_client, "chat_json", fake_chat)
+
+    res = mover_brief.why_moving("TANH", uid)
+    assert res["has_catalyst"] is True
+    assert "interim financial results" in seen_prompt[0]
+
+
 def test_doc_qa_answers_news_and_filing_and_drops_hallucinated_quotes(store, monkeypatch):
     import pytest
     from alphadesk.ingest import doc_qa, edgar
