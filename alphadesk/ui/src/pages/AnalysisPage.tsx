@@ -13,6 +13,7 @@ import { FundBreakdownPanel, FundHoldingsPanel, useFund } from "@/components/Fun
 import { KeyStatisticsPanel } from "@/components/KeyStatistics"
 import { SessionHighPanel } from "@/components/SessionHigh"
 import { PricePerformancePanel } from "@/components/Compare"
+import { CompanyBriefPanel } from "@/components/CompanyBriefPanel"
 import { DEFAULT_SYMBOL } from "@/lib/boardSymbols"
 import { normalize } from "@/lib/symbols"
 
@@ -48,6 +49,7 @@ export default function AnalysisPage() {
         // and every fix lands once.
         { id: "chart", label: "Chart", minStep: 2 as const, node: <MarketChart symbol={symbol} span={8} /> },
         { id: "filings", label: "Filings", node: <SymbolFilings symbol={symbol} /> },
+        { id: "brief", label: "Company brief", node: <CompanyBriefPanel symbol={symbol} span={12} /> },
         // The same returns table the Compare page draws, for this one stock
         // (2026-09-14, the owner's call).
         { id: "performance", label: "Price performance", node: <PricePerformancePanel symbols={[symbol]} minSymbols={1} span={12} /> },

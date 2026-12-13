@@ -604,6 +604,43 @@ def api_symbol_why_moving(symbol: str):
         raise HTTPException(503, str(exc)) from None
 
 
+@app.get("/api/symbol/{symbol}/company-brief")
+def api_company_brief_cached(symbol: str):
+    """Return an already-cached Company Brief for `symbol` if one exists
+    (zero AI calls). Returns `{"brief": null}` when none is cached."""
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import company_brief
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    return {"brief": company_brief.cached_brief(sym, owner)}
+
+
+@app.post("/api/symbol/{symbol}/company-brief")
+def api_company_brief_generate(symbol: str, force: bool = False):
+    """On-demand Company Brief (what changed + bull/bear drivers) grounded
+    strictly in quote, SEC XBRL, SEC filings, Form 4 insiders, analysts and
+    recent news (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import company_brief
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    try:
+        return company_brief.generate_brief(sym, owner, force=force)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
 @app.post("/api/ai/ask-document")
 def api_ai_ask_document(body: dict):
     """On-demand follow-up Q&A scoped strictly to the open News article,
