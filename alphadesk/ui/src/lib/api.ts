@@ -1437,7 +1437,26 @@ export interface InsiderTrade {
   securities_transacted: number | null
   transaction_price: number | null
   transaction_value: number | null
+  transaction_code?: string
+  plan_10b5_1?: boolean | null
+  plan_basis?: "sec_checkbox" | "footnote" | "ai_footnote" | "discretionary" | "compensation" | null
+  footnote?: string | null
   filing_url: string
+}
+
+export interface TranscriptTakeaways {
+  symbol: string
+  id: string
+  title?: string | null
+  date?: string | null
+  url?: string | null
+  model: string
+  cached?: boolean
+  plain_english: string
+  guidance: { item: string; quote: string }[]
+  drivers: { item: string; quote: string }[]
+  risks: { item: string; quote: string }[]
+  qa_highlights: { item: string; quote: string }[]
 }
 
 export interface OwnershipInfo {
@@ -1669,6 +1688,8 @@ export const api = {
     post<FilingExplain>("/api/filings/explain", body),
   whyMoving: (symbol: string) =>
     post<MoverBrief>(`/api/symbol/${encodeURIComponent(symbol)}/why-moving`, {}),
+  transcriptTakeaways: (symbol: string, id: string) =>
+    post<TranscriptTakeaways>(`/api/transcripts/${encodeURIComponent(symbol)}/takeaways`, { id }),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>
