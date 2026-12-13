@@ -61,7 +61,7 @@ def extract_takeaways(symbol: str, doc_id: str, *, owner: str = "shared") -> dic
     if not sym or not clean_id:
         raise ValueError("symbol and id are required")
 
-    model = ai_client.chat_model()
+    model = ai_client.deep_model()
     ref_key = f"{sym}:{clean_id}"
     cached = store.get_ai_cache(owner, CACHE_KIND, ref_key, model)
     if cached is not None:
@@ -84,7 +84,7 @@ def extract_takeaways(symbol: str, doc_id: str, *, owner: str = "shared") -> dic
         [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": user_msg}],
         model=model,
         session_id=f"alphadesk-transcript-{sym}",
-        max_tokens=2200,
+        max_tokens=3200,
     )
     if not raw or not isinstance(raw.get("plain_english"), str) or not raw["plain_english"].strip():
         raise ai_client.AIError("the model returned no takeaways")

@@ -86,7 +86,7 @@ def cached_brief(symbol: str, owner: str) -> dict[str, Any] | None:
     sym = "".join(c for c in (symbol or "").upper() if c.isalnum() or c in ".-^=")[:14]
     if not sym:
         return None
-    by_sym = store.latest_ai_cache_by_symbol(owner, CACHE_KIND, ai_client.chat_model(), limit=200)
+    by_sym = store.latest_ai_cache_by_symbol(owner, CACHE_KIND, ai_client.deep_model(), limit=200)
     hit = by_sym.get(sym)
     return {**hit, "cached": True} if hit else None
 
@@ -236,7 +236,7 @@ def generate_brief(symbol: str, owner: str, *, force: bool = False) -> dict[str,
             "sources": [], "source_counts": {"news": 0, "filings": 0, "insiders": 0}, "cached": False,
         }
 
-    model = ai_client.chat_model()
+    model = ai_client.deep_model()
     ref_key = f"{sym}:{hashlib.sha1('|'.join(fp_parts).encode('utf-8')).hexdigest()[:16]}"
     if not force:
         hit = store.get_ai_cache(owner, CACHE_KIND, ref_key, model)
@@ -249,7 +249,7 @@ def generate_brief(symbol: str, owner: str, *, force: bool = False) -> dict[str,
         [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": user_msg}],
         model=model,
         session_id=f"alphadesk-brief-{sym}",
-        max_tokens=2000,
+        max_tokens=3000,
     )
     if not raw or not isinstance(raw.get("overview"), str) or not raw["overview"].strip():
         raise ai_client.AIError("the model returned no company brief")
