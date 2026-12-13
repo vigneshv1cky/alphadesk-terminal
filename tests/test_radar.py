@@ -54,7 +54,7 @@ def test_radar_merges_halts_gainers_losers_with_instant_catalysts(store, monkeyp
         }],
     })
 
-    snap = radar.snapshot(uid, categories=["stocks", "crypto"], top=10)
+    snap = radar.snapshot(uid, categories=["stocks", "crypto"], top=10, use_cache=False)
     assert snap["halts_available"] is True
     assert snap["counts"] == {"total": 4, "halts": 1, "gainers": 2, "losers": 1}
 
@@ -81,3 +81,17 @@ def test_radar_endpoint_answers_200(client, monkeypatch):
     })
     r = client.get("/api/radar")
     assert r.status_code == 200 and r.json()["counts"]["total"] == 0
+
+
+def test_radar_snapshot_cache_serves_second_call_without_refetch(store, monkeypatch):
+    uid = store.ensure_local_user()
+    radar._radar_cache.clear()
+    calls = []
+    monkeypatch.setattr(radar, "_fetch_halts", lambda owner: ([], False))
+    monkeypatch.setattr(radar, "_fetch_category", lambda owner, cat, top: (calls.append(cat) or cat, {"tabs": []}))
+    from alphadesk.ingest import edgar_feed
+    monkeypatch.setattr(edgar_feed, "recent", lambda limit=120, listed_only=True: {"filings": []})
+
+    a = radar.snapshot(uid, categories=["stocks"], top=8)
+    b = radar.snapshot(uid, categories=["stocks"], top=8)
+    assert a is b and calls == ["stocks"]

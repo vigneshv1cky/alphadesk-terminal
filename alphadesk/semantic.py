@@ -76,6 +76,13 @@ _MEMO_MAX = 20000
 # owner -> {"since": iso, "ids": [...], "pub": [...], "mat": ndarray}
 _index: dict[str, dict] = {}
 _index_lock = threading.Lock()
+# ONE BUILD PER OWNER AT A TIME (2026-12-13, live Cloud Run OOM & ConnectionsBusy):
+# ten concurrent "Brief top 10" requests all saw an empty index, opened all 10
+# Cloud SQL connections simultaneously and built ten float32 copies of the
+# 4,096-dim Qwen3-8B matrix -> 2,086 MiB OOM kill. Per-owner build lock +
+# float16 storage + 20s top-up cooldown eliminates both the DB storm and the RAM spike.
+_owner_locks: dict[str, threading.Lock] = {}
+_INDEX_TOPUP_S = 20.0
 # SEARCHES FIRST (2026-09-19, measured locally: a search waited 3–8s behind
 # the worker's batch of headlines). One encode at a time; the worker encodes
 # CHUNK headlines per turn and steps aside while any search is waiting, so a
@@ -337,31 +344,61 @@ def start_worker() -> None:
     threading.Thread(target=_worker, name="semantic-worker", daemon=True).start()
 
 
+def _unpack_f16(text: str):
+    import numpy as np
+    return np.frombuffer(base64.b64decode(text), dtype=np.float16)
+
+
 def _owner_index(owner: str) -> dict:
-    """The owner's vectors, loaded once and topped up since the last read."""
+    """The owner's vectors, loaded once under a per-owner lock as float16
+    (half the RAM of float32) and topped up at most every _INDEX_TOPUP_S."""
     import numpy as np
     from alphadesk.ledger import store
     mid = active_model_id()
+    now = time.time()
     with _index_lock:
         ix = _index.get(owner)
-    # Rebuilt from the store every INDEX_REBUILD_S, or whenever the active
-    # embedding model changes (local 0.6B vs. remote 8B).
-    if not ix or ix.get("model") != mid or time.time() - ix.get("built", 0) > INDEX_REBUILD_S:
-        ix = {"model": mid, "since": "", "ids": [], "pub": [], "mat": np.zeros((0, 0), dtype=np.float32), "built": time.time()}
-    new = store.news_vectors_since(owner, mid, ix["since"])
-    if new:
-        known = set(ix["ids"])
-        fresh = [r for r in new if r["article_id"] not in known]
-        if fresh:
-            add = np.vstack([unpack(r["vec"]) for r in fresh])
-            mat = add if ix["mat"].size == 0 else np.vstack([ix["mat"], add])
-            ix = {"model": mid, "since": new[-1]["embedded_at"], "ids": ix["ids"] + [r["article_id"] for r in fresh],
-                  "pub": ix["pub"] + [r["published_at"] or "" for r in fresh], "mat": mat, "built": ix["built"]}
+        if ix and ix.get("model") == mid and now - ix.get("built", 0) <= INDEX_REBUILD_S and now - ix.get("checked", 0) < _INDEX_TOPUP_S:
+            return ix
+        olock = _owner_locks.setdefault(owner, threading.Lock())
+    with olock:
+        now = time.time()
+        with _index_lock:
+            ix = _index.get(owner)
+        if ix and ix.get("model") == mid and now - ix.get("built", 0) <= INDEX_REBUILD_S and now - ix.get("checked", 0) < _INDEX_TOPUP_S:
+            return ix
+        if not ix or ix.get("model") != mid or now - ix.get("built", 0) > INDEX_REBUILD_S:
+            ix = {"model": mid, "since": "", "ids": [], "pub": [],
+                  "mat": np.zeros((0, 0), dtype=np.float16), "built": now, "checked": 0.0}
+        new = store.news_vectors_since(owner, mid, ix["since"])
+        if new:
+            known = set(ix["ids"])
+            fresh = [r for r in new if r["article_id"] not in known]
+            if fresh:
+                vecs = [_unpack_f16(r["vec"]) for r in fresh]
+                dim = ix["mat"].shape[1] if ix["mat"].size else vecs[0].shape[0]
+                aligned = [(r, v) for r, v in zip(fresh, vecs) if v.shape[0] == dim]
+                if aligned:
+                    add = np.vstack([v for _, v in aligned])
+                    mat = add if ix["mat"].size == 0 else np.vstack([ix["mat"], add])
+                    ix = {
+                        "model": mid,
+                        "since": new[-1]["embedded_at"],
+                        "ids": ix["ids"] + [r["article_id"] for r, _ in aligned],
+                        "pub": ix["pub"] + [r["published_at"] or "" for r, _ in aligned],
+                        "mat": mat,
+                        "built": ix["built"],
+                        "checked": now,
+                    }
+                else:
+                    ix = {**ix, "since": new[-1]["embedded_at"], "checked": now}
+            else:
+                ix = {**ix, "since": new[-1]["embedded_at"], "checked": now}
         else:
-            ix = {**ix, "since": new[-1]["embedded_at"]}
-    with _index_lock:
-        _index[owner] = ix
-    return ix
+            ix = {**ix, "checked": now}
+        with _index_lock:
+            _index[owner] = ix
+        return ix
 
 
 def related(owner: str, query: str, before: str | None = None, since: str | None = None,
@@ -381,7 +418,16 @@ def related(owner: str, query: str, before: str | None = None, since: str | None
     qv = embed_query(q)
     if qv is None:
         return []
-    sims = ix["mat"] @ np.asarray(qv, dtype=np.float32)
+    qv32 = np.asarray(qv, dtype=np.float32)
+    mat = ix["mat"]
+    if mat.ndim != 2 or mat.shape[1] != qv32.shape[0]:
+        return []
+    # Dot product in float32 chunks so we never duplicate the whole float16 matrix in RAM.
+    n_rows = mat.shape[0]
+    sims = np.empty(n_rows, dtype=np.float32)
+    for start in range(0, n_rows, 1024):
+        end = min(start + 1024, n_rows)
+        sims[start:end] = mat[start:end].astype(np.float32) @ qv32
     out: list[tuple[str, float]] = []
     for i in np.argsort(-sims):
         s = float(sims[i])

@@ -141,6 +141,37 @@ def test_remote_embeddings_backend_works_without_local_torch(monkeypatch):
     assert vecs is not None and len(vecs) == 2 and len(vecs[0]) == 4
 
 
+def test_semantic_owner_index_builds_once_under_concurrency_and_uses_float16(store, monkeypatch):
+    import threading
+    import time as _time
+    import numpy as np
+
+    monkeypatch.setenv("ALPHADESK_SEMANTIC_SEARCH", "on")
+    monkeypatch.setenv("ALPHADESK_EMBED_BACKEND", "remote")
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    semantic._index.clear()
+    semantic._owner_locks.clear()
+
+    db_calls = []
+    v = semantic.pack([1.0, 0.0, 0.0, 0.0])
+    def slow_vectors(owner, mid, since):
+        db_calls.append(1)
+        _time.sleep(0.05)
+        return [{"article_id": "a1", "vec": v, "embedded_at": "2026-12-13T20:00:00Z", "published_at": "2026-12-13T19:59:00Z"}]
+    monkeypatch.setattr(store, "news_vectors_since", slow_vectors)
+
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(semantic._owner_index("u-conc"))) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert len(db_calls) == 1
+    assert results[0]["mat"].dtype == np.float16
+    assert results[0]["ids"] == ["a1"]
+
+
 def test_ai_routes_refuse_when_key_unset_and_keys_reports_status(client, monkeypatch):
     monkeypatch.delenv("ALPHADESK_AI_API_KEY", raising=False)
     keys_body = client.get("/api/keys").json()
@@ -405,6 +436,7 @@ def test_mover_brief_classifies_crypto_fx_commodity_and_single_stock_etf(store, 
 
     # Crypto uses cryptonews selector over stored window (even without exact BTC-USD tag)
     monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    mover_brief._win_memo.clear()
     uid = store.ensure_local_user()
     now_iso = datetime.now(timezone.utc).isoformat()
     store.save_articles([

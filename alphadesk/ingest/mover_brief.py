@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -40,6 +42,27 @@ CACHE_KIND = "why_moving"
 NEWS_HOURS = 72
 WIDE_NEWS_DAYS = 7
 FILING_DAYS = 14
+
+# Short per-owner memo for the recent news window so "Brief top 10" reads
+# Postgres ONCE instead of ten full scans in parallel (2026-12-13).
+_WIN_TTL_S = 20.0
+_win_lock = threading.Lock()
+_win_memo: dict[tuple[str, int], tuple[float, list[dict]]] = {}
+
+
+def _recent_window(owner: str, cutoff_iso: str, days_key: int) -> list[dict]:
+    now = time.monotonic()
+    k = (owner, days_key)
+    with _win_lock:
+        hit = _win_memo.get(k)
+        if hit and now - hit[0] < _WIN_TTL_S:
+            return hit[1]
+    rows = store.recent_articles(cutoff_iso, limit=300, owner=owner, body=False)
+    with _win_lock:
+        if len(_win_memo) > 64:
+            _win_memo.clear()
+        _win_memo[k] = (time.monotonic(), rows)
+    return rows
 
 _COIN_RE = re.compile(r"^(?:X:|CRYPTO:)?([A-Z0-9]{2,10})[-/](USD|USDT|USDC|BTC)$")
 _FX_CODES: dict[str, tuple[str, ...]] = {
@@ -238,23 +261,13 @@ def why_moving(symbol: str, owner: str) -> dict[str, Any]:
     wide_cutoff = since_7d.isoformat()
     filing_cutoff = (now.date() - timedelta(days=FILING_DAYS)).isoformat()
 
-    # Best-effort quote + company/fund name (helps classify ETFs, FX, commodities, stocks)
+    # Fast in-memory company/fund name (zero network round-trip; live quote
+    # HTTP calls previously added 0.5-2s before the 0.7s model even ran).
     quote_line = ""
     quote_name = ""
     try:
         from alphadesk import config
         quote_name = config.company_name(sym) or ""
-    except Exception:
-        pass
-    try:
-        from alphadesk.providers import get_prices
-        q = get_prices().get("quote", sym)
-        if isinstance(q, dict):
-            if q.get("name"):
-                quote_name = str(q["name"])
-            if q.get("price") is not None:
-                pct = q.get("change_pct")
-                quote_line = f"Current quote: {q['price']}" + (f" ({pct:+.2f}%)" if isinstance(pct, (int, float)) else "") + "\n"
     except Exception:
         pass
 
@@ -265,84 +278,73 @@ def why_moving(symbol: str, owner: str) -> dict[str, Any]:
 
     if asset_kind == "crypto":
         # Crypto uses the whole crypto + macro selector (same as SymbolNews for coins).
-        window_arts = store.recent_articles(news_cutoff, limit=400, owner=owner, body=False)
-        news_batches.append(cryptonews.select(window_arts, limit=12))
-        if len(news_batches[0]) < 3:
-            wider = store.recent_articles(wide_cutoff, limit=400, owner=owner, body=False)
-            news_batches.append(cryptonews.select(wider, limit=12))
-        if semantic.enabled() and semantic.ready():
-            news_batches.append(semantic.related_articles(owner, f"{asset_label} crypto bitcoin move", since=wide_cutoff, limit=8))
-        if sum(len(b) for b in news_batches) < 2:
+        window_arts = _recent_window(owner, news_cutoff, 3)
+        news_batches.append(cryptonews.select(window_arts, limit=10))
+        if not news_batches[0]:
+            wider = _recent_window(owner, wide_cutoff, 7)
+            news_batches.append(cryptonews.select(wider, limit=10))
+        if not any(news_batches) and semantic.enabled() and semantic.ready():
+            news_batches.append(semantic.related_articles(owner, f"{asset_label} crypto bitcoin move", since=wide_cutoff, limit=6))
+        if not any(news_batches):
             news_batches.append(_live_web_search_fallback(owner, f"{asset_label} crypto price", sym, since_72h))
 
     elif asset_kind in ("fx", "commodity"):
-        # Currencies & commodities match macro/pair keywords + semantic search + live web search.
-        window_arts = store.recent_articles(news_cutoff, limit=400, owner=owner, body=False)
-        news_batches.append(_term_match_articles(window_arts, terms, limit=12))
-        if len(news_batches[0]) < 3:
-            wider = store.recent_articles(wide_cutoff, limit=400, owner=owner, body=False)
-            news_batches.append(_term_match_articles(wider, terms, limit=12))
-        if semantic.enabled() and semantic.ready():
+        # Currencies & commodities match macro/pair keywords first; only touch
+        # semantic search or live web search if stored headlines had zero hits.
+        window_arts = _recent_window(owner, news_cutoff, 3)
+        news_batches.append(_term_match_articles(window_arts, terms, limit=10))
+        if not news_batches[0]:
+            wider = _recent_window(owner, wide_cutoff, 7)
+            news_batches.append(_term_match_articles(wider, terms, limit=10))
+        if not any(news_batches) and semantic.enabled() and semantic.ready():
             sem_q = f"{asset_label} {' '.join(terms[:4])} price move"
-            news_batches.append(semantic.related_articles(owner, sem_q, since=wide_cutoff, limit=8))
-        if sum(len(b) for b in news_batches) < 2:
+            news_batches.append(semantic.related_articles(owner, sem_q, since=wide_cutoff, limit=6))
+        if not any(news_batches):
             web_q = f"{asset_label.replace('/', ' ')} {'exchange rate' if asset_kind == 'fx' else 'price news'}"
             news_batches.append(_live_web_search_fallback(owner, web_q, sym, since_72h))
 
     else:
         # Stocks & ETFs:
         # 1. Direct stored ticker stories (72h)
-        direct_all = store.articles_for_symbol(owner, sym, limit=15, body=False)
+        direct_all = store.articles_for_symbol(owner, sym, limit=12, body=False)
         direct_72h = [a for a in direct_all if (a.get("published_at") or "") >= news_cutoff]
         news_batches.append(direct_72h)
 
-        # 2. If quiet in the 72h store, run live symbol_articles (Finviz / TradingView / DuckDuckGo)
-        if len(direct_72h) < 2:
-            try:
-                from alphadesk.ingest import news as news_mod
-                live_arts = news_mod.symbol_articles(owner, sym, before=None, limit=10) or []
-                news_batches.append([a for a in live_arts if (a.get("published_at") or "") >= wide_cutoff])
-            except Exception:
-                pass
-
-        # 3. Single-stock ETF? Also pull its underlying company's news & SEC filings!
+        # 2. Single-stock ETF? Also pull its underlying company's stored news!
         underlying_sym = _underlying_ticker_from_fund_name(sym, quote_name)
         if underlying_sym:
             u_arts = store.articles_for_symbol(owner, underlying_sym, limit=8, body=False)
             news_batches.append([a for a in u_arts if (a.get("published_at") or "") >= wide_cutoff])
 
-        # 4. Semantic match over stored news by company/ETF name (catches sector ETFs & untagged stories)
-        if sum(len(b) for b in news_batches) < 3 and semantic.enabled() and semantic.ready():
-            sem_q = f"{quote_name or sym} {sym}"
-            news_batches.append(semantic.related_articles(owner, sem_q, since=wide_cutoff, limit=8))
-
-        # 5. Widen direct stored stories to 7d if still sparse
-        if sum(len(b) for b in news_batches) < 2:
+        # 3. Widen direct stored stories to 7d before touching external network
+        if not any(news_batches):
             news_batches.append([a for a in direct_all if (a.get("published_at") or "") >= wide_cutoff])
 
-        # 6. Still sparse? Run a live DuckDuckGo news fallback with a cleaned
-        #    company name (stripped of "Ltd. Class A Common Shares"), then by
-        #    ticker if needed (when websearch is switched on).
-        if sum(len(b) for b in news_batches) < 2:
-            web_q = _clean_company_query(quote_name, sym)
-            got = _live_web_search_fallback(owner, web_q, sym, since_7d)
-            if not got and web_q != f"{sym} stock":
-                got = _live_web_search_fallback(owner, f'"{sym}" stock', sym, since_7d)
-            news_batches.append(got)
-
-        # 7. Recent SEC filings (14d) for the symbol (or underlying stock of a single-stock ETF)
+        # 4. Recent SEC filings (14d) for the symbol (or underlying stock of a single-stock ETF)
         for target_sym in ([sym, underlying_sym] if underlying_sym else [sym]):
             try:
-                for f in edgar.recent_filings(target_sym, limit=10) or []:
+                for f in edgar.recent_filings(target_sym, limit=8) or []:
                     fd = str(f.get("filing_date") or f.get("file_date") or "")[:10]
                     if fd and fd >= filing_cutoff:
                         recent_filings.append(f)
-                    if len(recent_filings) >= 8:
+                    if len(recent_filings) >= 6:
                         break
             except Exception:
                 pass
             if recent_filings:
                 break
+
+        # 5. Still ZERO stored stories? Try semantic search over stored news,
+        #    then live web search / symbol_articles only as a last resort.
+        if not any(news_batches) and semantic.enabled() and semantic.ready():
+            sem_q = f"{quote_name or sym} {sym}"
+            news_batches.append(semantic.related_articles(owner, sem_q, since=wide_cutoff, limit=6))
+        if not any(news_batches):
+            web_q = _clean_company_query(quote_name, sym)
+            got = _live_web_search_fallback(owner, web_q, sym, since_7d)
+            if not got and web_q != f"{sym} stock":
+                got = _live_web_search_fallback(owner, f'"{sym}" stock', sym, since_7d)
+            news_batches.append(got)
 
     recent_news = _dedupe_articles(news_batches, limit=12)
 
@@ -380,11 +382,11 @@ def why_moving(symbol: str, owner: str) -> dict[str, Any]:
         prompt_lines.append(f"[{sid}] NEWS ({a.get('published_at') or ''}, {a.get('source') or ''}): {a.get('title') or ''}"
                             + (f" — {summ}" if summ else ""))
 
-    # READ MATERIAL FILING EXCERPTS (2026-12-13, caught on TANH +60%: a Form
-    # 6-K carries no 8-K item code or title, so passing bare "Form 6-K" hid
-    # the entire interim earnings release inside it). Read up to 2 recent
-    # material filings (6-K, 8-K, 424B5, S-3, etc.) with Exhibit 99.x.
+    # READ MATERIAL FILING EXCERPT ONLY WHEN NEWS IS SPARSE (< 2 stories,
+    # e.g. TANH's Form 6-K) — skips 1-3s of SEC HTTP fetches when headlines
+    # already explain the move.
     excerpts_read = 0
+    max_excerpts = 1 if len(recent_news) < 2 else 0
     for i, f in enumerate(recent_filings, 1):
         sid = f"F{i}"
         form = str(f.get("form") or "SEC").replace("SCHEDULE ", "")
@@ -402,8 +404,8 @@ def why_moving(symbol: str, owner: str) -> dict[str, Any]:
         }
         fp_parts.append(str(f.get("accession") or ""))
         excerpt = ""
-        if excerpts_read < 2 and form.upper() in _EXCERPT_FORMS and url:
-            excerpt = _filing_excerpt(url, max_chars=2400)
+        if excerpts_read < max_excerpts and form.upper() in _EXCERPT_FORMS and url:
+            excerpt = _filing_excerpt(url, max_chars=2000)
             if excerpt:
                 excerpts_read += 1
         line = f"[{sid}] SEC FILING ({fd}): Form {form}" + (f", items: {items_str}" if items_str else "")
