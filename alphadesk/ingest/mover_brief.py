@@ -68,8 +68,12 @@ _COMMODITY_TERMS: dict[str, tuple[str, tuple[str, ...]]] = {
     "NG=F": ("Natural Gas", ("natural gas", "lng", "henry hub")),
     "UNG": ("Natural Gas", ("natural gas", "lng")),
     "HG=F": ("Copper", ("copper", "industrial metal")),
+    "CPER": ("Copper", ("copper", "industrial metal")),
     "PL=F": ("Platinum", ("platinum", "precious metal")),
+    "PPLT": ("Platinum", ("platinum", "precious metal")),
     "PA=F": ("Palladium", ("palladium", "precious metal")),
+    "PALL": ("Palladium", ("palladium", "precious metal")),
+    "PAXG-USD": ("Gold (PAX Gold)", ("gold", "bullion", "paxg", "precious metal")),
     "ZW=F": ("Wheat", ("wheat", "grain")),
     "ZC=F": ("Corn", ("corn", "grain")),
     "ZS=F": ("Soybeans", ("soybean", "soybeans", "grain")),
@@ -278,7 +282,12 @@ def why_moving(symbol: str, owner: str) -> dict[str, Any]:
         if sum(len(b) for b in news_batches) < 2:
             news_batches.append([a for a in direct_all if (a.get("published_at") or "") >= wide_cutoff])
 
-        # 6. Recent SEC filings (14d) for the symbol (or underlying stock of a single-stock ETF)
+        # 6. Still sparse? Run a live DuckDuckGo news fallback by company/ETF name (when switched on)
+        if sum(len(b) for b in news_batches) < 2:
+            web_q = f"{quote_name} {sym}" if quote_name and quote_name.upper() != sym else f"{sym} stock market news"
+            news_batches.append(_live_web_search_fallback(owner, web_q, sym, since_7d))
+
+        # 7. Recent SEC filings (14d) for the symbol (or underlying stock of a single-stock ETF)
         for target_sym in ([sym, underlying_sym] if underlying_sym else [sym]):
             try:
                 for f in edgar.recent_filings(target_sym, limit=10) or []:
