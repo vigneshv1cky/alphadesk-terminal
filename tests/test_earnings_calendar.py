@@ -163,3 +163,103 @@ def test_a_placeholder_actual_is_not_a_report():
     set back to None, so the tier cannot be fooled by one."""
     ghost = _ev_row("NB", eps_actual=None, placeholder_actual=0.15, sources="fmp")
     assert ec.evidence_of(ghost) == ec.EVIDENCE_SINGLE
+
+
+def test_hybrid_week_past_week_is_edgar_only_and_makes_no_vendor_calls(monkeypatch):
+    from datetime import datetime
+    from alphadesk.config import ET
+
+    ec._week_cache.clear()
+    monkeypatch.setattr("alphadesk.config.now_et", lambda: datetime(2026, 12, 16, 11, 0, tzinfo=ET))
+    vendor_called = []
+    monkeypatch.setattr(ec, "rows_between", lambda *a, **kw: vendor_called.append(a) or [])
+    monkeypatch.setattr(ec, "reported_between", lambda s, e: [
+        {"symbol": "ORCL", "report_date": "2026-12-09", "released_at": "2026-12-09T21:05:00Z",
+         "released_on": "2026-12-09", "sources": "edgar", "evidence": ec.EVIDENCE_REPORTED,
+         "move_pct": 8.2, "move_high_pct": 10.1, "move_low_pct": 5.0},
+    ])
+    class _FakeRouter:
+        owner = "u1"
+        def _order(self, *a): return ["finnhub"]
+    monkeypatch.setattr("alphadesk.providers.get_prices", lambda: _FakeRouter())
+
+    w = ec.hybrid_week("2026-12-09")
+    assert w["source"] == "hybrid" and w["forward_available"] is True
+    assert vendor_called == []
+    wed = next(d for d in w["days"] if d["date"] == "2026-12-09")
+    assert [r["symbol"] for r in wed["rows"]] == ["ORCL"]
+
+
+def test_hybrid_week_straddling_today_keeps_past_edgar_and_adds_expected_without_estimates(monkeypatch):
+    from datetime import datetime
+    from alphadesk.config import ET
+
+    ec._week_cache.clear()
+    # Wednesday Dec 16, 2026
+    monkeypatch.setattr("alphadesk.config.now_et", lambda: datetime(2026, 12, 16, 11, 0, tzinfo=ET))
+    reported_spans = []
+    def fake_reported(s, e):
+        reported_spans.append((s, e))
+        if s == "2026-12-13":
+            return [{"symbol": "PAST", "report_date": "2026-12-15", "released_at": "2026-12-15T21:10:00Z",
+                     "released_on": "2026-12-15", "sources": "edgar", "evidence": ec.EVIDENCE_REPORTED,
+                     "move_pct": -3.5, "move_high_pct": -1.0, "move_low_pct": -5.0}]
+        if s == "2026-12-16":
+            return [{"symbol": "FILED", "report_date": "2026-12-16", "released_at": "2026-12-16T12:00:00Z",
+                     "released_on": "2026-12-16", "sources": "edgar", "evidence": ec.EVIDENCE_REPORTED,
+                     "move_pct": 4.2, "move_high_pct": 6.0, "move_low_pct": 1.1}]
+        return []
+    monkeypatch.setattr(ec, "reported_between", fake_reported)
+
+    future_spans = []
+    def fake_rows(s, e, *, stats=True, pending=None):
+        future_spans.append((s, e))
+        return [
+            # Stale vendor date for PAST (already filed Tuesday) -> must be dropped
+            {"symbol": "PAST", "report_date": "2026-12-16", "session": "AMC", "confirmed": False,
+             "sources": "finnhub", "evidence": ec.EVIDENCE_SINGLE, "eps_estimate": 1.10},
+            # Vendor row for FILED (already filed today) -> EDGAR row wins
+            {"symbol": "FILED", "report_date": "2026-12-16", "session": "BMO", "confirmed": True,
+             "sources": "finnhub,alphavantage", "evidence": ec.EVIDENCE_CORROBORATED, "eps_estimate": 2.00},
+            # Upcoming today AMC -> kept, consensus estimates stripped
+            {"symbol": "MU", "report_date": "2026-12-16", "session": "AMC", "confirmed": True,
+             "sources": "finnhub,alphavantage", "evidence": ec.EVIDENCE_CORROBORATED,
+             "eps_estimate": 1.75, "eps_actual": None, "surprise_pct": None, "estimate_count": 28},
+            # Future Thursday -> kept, consensus estimates stripped
+            {"symbol": "ACN", "report_date": "2026-12-17", "session": "BMO", "confirmed": False,
+             "sources": "finnhub", "evidence": ec.EVIDENCE_SINGLE,
+             "eps_estimate": 3.40, "surprise_pct": 2.5},
+        ]
+    monkeypatch.setattr(ec, "rows_between", fake_rows)
+    class _FakeRouter:
+        owner = "u2"
+        def _order(self, *a): return ["finnhub", "alphavantage"]
+    monkeypatch.setattr("alphadesk.providers.get_prices", lambda: _FakeRouter())
+
+    w = ec.hybrid_week("2026-12-16")
+    assert reported_spans == [("2026-12-13", "2026-12-15"), ("2026-12-16", "2026-12-16")]
+    assert future_spans == [("2026-12-16", "2026-12-19")]
+    by = {d["date"]: d["rows"] for d in w["days"]}
+    assert [r["symbol"] for r in by["2026-12-15"]] == ["PAST"]
+    assert [r["symbol"] for r in by["2026-12-16"]] == ["FILED", "MU"]
+    assert by["2026-12-16"][0]["move_pct"] == 4.2
+    assert by["2026-12-16"][1]["eps_estimate"] is None and by["2026-12-16"][1]["move_pct"] is None
+    assert [r["symbol"] for r in by["2026-12-17"]] == ["ACN"]
+    assert by["2026-12-17"][0]["eps_estimate"] is None and by["2026-12-17"][0]["surprise_pct"] is None
+
+
+def test_hybrid_week_without_calendar_vendors_reports_forward_unavailable(monkeypatch):
+    from datetime import datetime
+    from alphadesk.config import ET
+
+    ec._week_cache.clear()
+    monkeypatch.setattr("alphadesk.config.now_et", lambda: datetime(2026, 12, 14, 10, 0, tzinfo=ET))
+    monkeypatch.setattr(ec, "reported_between", lambda s, e: [])
+    monkeypatch.setattr(ec, "rows_between", lambda s, e, **kw: [])
+    class _FakeRouter:
+        owner = "u3"
+        def _order(self, *a): return []
+    monkeypatch.setattr("alphadesk.providers.get_prices", lambda: _FakeRouter())
+
+    w = ec.hybrid_week("2026-12-14")
+    assert w["source"] == "hybrid" and w["forward_available"] is False and w["calendar_vendors"] == []

@@ -2778,13 +2778,12 @@ def api_earnings_week(start: str | None = None):
     sunday = anchor - timedelta(days=anchor.isoweekday() % 7)
 
     from alphadesk.ingest import earnings_calendar
-    # THE EARNINGS TAB IS A RESULTS FEED (2026-09-28, the owner's call).
-    # Not the vendor calendar: that was measured listing 45 of 61 companies
-    # that reported, and carrying 33 rows in 100 for days that had passed
-    # with no report at all. A filing is mandatory, so this is complete and
-    # true by construction — and silent about the future, which is stated in
-    # the payload rather than left to be inferred from empty days.
-    return earnings_calendar.reported_week(sunday.isoformat())
+    # HYBRID BY DATE (2026-12-13, the owner's call): past days stay strictly
+    # SEC-filed results (eliminating the ~33% unfiled vendor ghost rows that
+    # prompted the 2026-09-28 switch), while today and future days include
+    # expected reporters from connected calendar vendors and press releases,
+    # with consensus estimates still kept off the Earnings tab.
+    return earnings_calendar.hybrid_week(sunday.isoformat())
 
 
 @app.get("/api/earnings/context/{symbol}")

@@ -295,7 +295,7 @@ function DayTable({ day, picked, pickedRow, onPick, found, estimates = true }: {
               <th className="hidden sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-left text-label font-medium text-muted-foreground md:table-cell" />
               <th className="w-[104px] sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-left text-label font-medium text-muted-foreground" data-tip={estimates
                     ? "When the company reports: BMO before the open, AMC after the close, or the release time once it is out. Green: released. Amber: the date is not confirmed by the company. Hover a row for how the time is known"
-                    : "When EDGAR accepted the filing, New York time. That is at or after the moment the results went out, never before it, so it is an upper bound on the release. A filing accepted on a later day shows that day instead, because no release time can be claimed for it."}>When</th>
+                    : "For filed reports (green), when EDGAR accepted the filing, New York time. For upcoming reports, BMO before the open, AMC after the close, or TBA (amber when not confirmed by the company). Hover a row for how the date and time are known."}>When</th>
               {estimates && <>
               <th className="w-[70px] whitespace-nowrap sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-right text-label font-medium text-muted-foreground" data-tip="The analyst consensus for earnings per share, adjusted for any split since it was quoted" aria-description="The analyst consensus for earnings per share, adjusted for any split since it was quoted">Est EPS</th>
               <th className="hidden w-[90px] whitespace-nowrap sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-right text-label font-medium text-muted-foreground lg:table-cell" data-tip="Earnings per share as reported, once released" aria-description="Earnings per share as reported, once released">Actual EPS</th>
@@ -351,8 +351,9 @@ function DayTable({ day, picked, pickedRow, onPick, found, estimates = true }: {
               // tested; the tooltip below spells out the evidence.
               const todayEt = todayInEt()
               const past = r.report_date < todayEt
-              // On the feed every row has reported, so the clock stands alone.
-              const when = estimates ? whenLabel(r, todayEt) : reportedLabel(r)
+              // Filed rows show the EDGAR clock/link; expected upcoming rows
+              // show BMO / AMC / TBA from the company announcement or calendar.
+              const when = (estimates || !out) ? whenLabel(r, todayEt) : reportedLabel(r)
               const sighted = !!r.actual_at && inBackfillWindow(r.actual_at, r.report_date)
               const whenTitle = out
                 ? [r.released_at ? `8-K accepted by EDGAR ${etClock(r.released_at, r.report_date, true)} ET (${ago(r.released_at)})`
@@ -445,14 +446,14 @@ function DayTable({ day, picked, pickedRow, onPick, found, estimates = true }: {
                     {r.company_name ?? ""}
                   </td>
                   <td className={`overflow-hidden text-ellipsis whitespace-nowrap border-b border-row-rule px-2 py-1.5 text-label font-medium first-letter:uppercase ${out ? "text-gain" : sure || past ? "text-muted-foreground" : "text-warn"}`}
-                      title={estimates ? whenTitle
+                      title={(estimates || !out) ? whenTitle
                         : r.released_at ? `EDGAR accepted the filing ${etClock(r.released_at, r.report_date, true)} ET — at or after the moment the results went out`
                         : `The company filed on ${r.filed_on ?? "a later day"}, after the results were released, so EDGAR times the filing and not the release. The day is the company's own; the hour is not in the record.`}>
                     {/* THE ROW OPENS ITS OWN FILING. The clock came from this
                         document's acceptance header, so the link belongs on the
                         clock — and it stops the row's press from selecting the
                         company, which is the table's own gesture. */}
-                    {!estimates && filingUrl(r.accession) ? (
+                    {!estimates && out && filingUrl(r.accession) ? (
                       <a href={filingUrl(r.accession) as string} target="_blank" rel="noopener noreferrer"
                          onClick={e => e.stopPropagation()}
                          title={`Open the ${r.form ?? "filing"} this row was built from on SEC EDGAR`}
@@ -492,7 +493,9 @@ function DayTable({ day, picked, pickedRow, onPick, found, estimates = true }: {
                     <td className={`tnum border-b border-row-rule px-2 py-1.5 text-right font-semibold ${
                       r.move_pct == null ? "text-muted-foreground"
                         : r.move_pct >= 0 ? "text-gain" : "text-loss"}`}
-                        title={r.move_pct == null
+                        title={!out
+                          ? "Not reported yet"
+                          : r.move_pct == null
                           ? "No price yet for the session that reads this report"
                           : r.session === "AMC"
                             ? "Since the report day's close, which was printed before the results went out"
@@ -629,10 +632,14 @@ export function EarningsCalendar({ picked, pickedRow, onPick }: {
     const rows = d.rows.filter(r => (r.listing ?? "primary") === "primary")
     return { ...d, rows, count: rows.length }
   }), [week, showAll])
+  const filedTotal = useMemo(
+    () => days.reduce((n, d) => n + d.rows.filter(r => r.eps_actual != null || !!r.released_at || !!r.released_on).length, 0),
+    [days])
   const confirmedTotal = useMemo(
     () => days.reduce((n, d) => n + d.rows.filter(r => !!r.confirmed || r.eps_actual != null).length, 0),
     [days])
   const total = useMemo(() => days.reduce((n, d) => n + d.count, 0), [days])
+  const expectedTotal = Math.max(0, total - filedTotal)
   // With nothing picked, open on today — or the last reporting day before it.
   const todayNY = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" })
   const auto = week && !isPlaceholderData && selected === undefined
@@ -683,12 +690,22 @@ export function EarningsCalendar({ picked, pickedRow, onPick }: {
           {!isPlaceholderData && (week.pending?.timing || week.pending?.announcements) ? (
             <span className="mr-2 text-accent-700"
                   title="A busy week: companies' usual report times (from SEC filings) and their press releases are being looked up, and fill in as they arrive">
-              filling in report times for {Math.max(week.pending?.timing ?? 0, week.pending?.announcements ?? 0)} companies…
+              filling in report times for {Math.max(week.pending?.timing ?? 0, week.pending?.announcements ?? 0)} companies
             </span>
           ) : null}
-          {isPlaceholderData && start && <span className="mr-2 font-semibold text-accent-700">loading the week of {new Date(`${start}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}…</span>}
-          {total} {week.source === "edgar" ? (total === 1 ? "report" : "reports") : (total === 1 ? "call" : "calls")} this week
-          {week.source !== "edgar" && confirmedTotal < total && <> · {confirmedTotal} with a confirmed time</>}
+          {isPlaceholderData && start && <span className="mr-2 font-semibold text-accent-700">loading the week of {new Date(`${start}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
+          {week.source === "hybrid" ? (
+            <>
+              {total} {total === 1 ? "report" : "reports"} this week
+              {filedTotal > 0 && expectedTotal > 0 ? <> · {filedTotal} filed · {expectedTotal} expected</>
+                : expectedTotal > 0 ? <> · expected</> : null}
+            </>
+          ) : (
+            <>
+              {total} {week.source === "edgar" ? (total === 1 ? "report" : "reports") : (total === 1 ? "call" : "calls")} this week
+              {week.source !== "edgar" && confirmedTotal < total && <> · {confirmedTotal} with a confirmed time</>}
+            </>
+          )}
         </span>
         {/* NO CALENDAR VENDOR: SAY SO, IN WORDS, WITHOUT A HOVER (2026-09-28).
             The week is then built from SEC filings alone — complete about what
@@ -698,11 +715,11 @@ export function EarningsCalendar({ picked, pickedRow, onPick }: {
             a key prompt exists to prevent; the server answers 200 here
             precisely BECAUSE this line is on screen. Not a title attribute:
             a reader cannot hover something they have no reason to point at. */}
-        {/* WHAT THIS PAGE IS, not what it lacks (2026-09-28). While the week
-            came from vendors, an empty run of future days meant a missing key
-            and the line offered to fix it. It no longer does: this tab asks
-            no vendor for dates, so inviting one would be a lie about what
-            pressing it would change. It says what the page is instead. */}
+        {/* WHAT THIS PAGE IS, not what it lacks (2026-09-28, revised
+            2026-12-13 to hybrid by date): past days remain strictly SEC-filed
+            results; today and future days include expected reporters from
+            connected calendar vendors and press releases, still with no
+            consensus estimates. */}
         {week.source === "edgar" ? (
           <span className="text-caption text-muted-foreground"
                 title="Every US filer that reported, from its own SEC filing — an 8-K, a 6-K, or a 10-K or 10-Q where the company files no separate announcement. Reports still to come are not here: no filing announces a date that has not happened.">
@@ -714,6 +731,11 @@ export function EarningsCalendar({ picked, pickedRow, onPick }: {
              title="FMP, Finnhub or Alpha Vantage carry upcoming report dates. SEC filings, which are free, only record reports that have already happened.">
              past reports only — connect a calendar for upcoming ones
           </a>
+        ) : week.source === "hybrid" ? (
+          <span className="text-caption text-muted-foreground"
+                title="Past days list only reports filed with the SEC (no expired vendor projections). Today and future days include expected reporters from your connected calendars and company press releases, without consensus estimates.">
+            past: filed SEC · upcoming: expected
+          </span>
         ) : null}
         {hiddenCount > 0 && (
           <button type="button" onClick={toggleAll}
@@ -789,7 +811,7 @@ export function EarningsCalendar({ picked, pickedRow, onPick }: {
         <Empty>nothing reports this week</Empty>
       ) : (
         shown.map(d => <DayTable key={d.date} day={d} picked={picked} pickedRow={pickedRow} onPick={onPick} found={findSym}
-                                  estimates={week.source !== "edgar"} />)
+                                  estimates={week.source !== "edgar" && week.source !== "hybrid"} />)
       )}
       </div>
     </div>
