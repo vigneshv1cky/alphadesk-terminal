@@ -20,6 +20,8 @@ per row or via the deliberate "Brief top 10" action on the Radar page.
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -30,6 +32,15 @@ from alphadesk.ingest import mover_brief
 from alphadesk.ledger import store
 
 log = logging.getLogger("alphadesk.radar")
+
+# STALE-WHILE-REVALIDATE SNAPSHOT CACHE (2026-12-13): opening /radar or
+# polling every 45s answers in <20ms from memory while a single background
+# thread refreshes expired snapshots (no thundering herd on Cloud Run's 1 vCPU).
+_FRESH_S = 30.0
+_STALE_S = 300.0
+_cache_lock = threading.Lock()
+_radar_cache: dict[tuple, tuple[float, dict[str, Any]]] = {}
+_refreshing: set[tuple] = set()
 
 CATEGORIES = ("stocks", "etfs", "crypto", "currencies", "commodities")
 CAT_LABEL = {
@@ -95,12 +106,56 @@ def _brief_filing(f: dict) -> dict[str, Any]:
     }
 
 
-def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 12) -> dict[str, Any]:
-    """Build one unified live Radar snapshot for `owner`."""
+def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 12,
+             use_cache: bool = True) -> dict[str, Any]:
+    """Build one unified live Radar snapshot for `owner`, backed by a 30s
+    fresh / 5m stale-while-revalidate memory cache so navigating to /radar
+    answers in milliseconds."""
     cats = [c for c in (categories or list(CATEGORIES)) if c in CATEGORIES]
     if not cats:
         cats = list(CATEGORIES)
     top = max(4, min(int(top or 12), 25))
+    key = (owner, tuple(cats), top)
+
+    if use_cache:
+        now_m = time.monotonic()
+        with _cache_lock:
+            hit = _radar_cache.get(key)
+        if hit:
+            age = now_m - hit[0]
+            if age < _FRESH_S:
+                return hit[1]
+            if age < _STALE_S:
+                with _cache_lock:
+                    if key not in _refreshing:
+                        _refreshing.add(key)
+                        threading.Thread(
+                            target=_refresh_bg, args=(key, owner, cats, top), daemon=True,
+                        ).start()
+                return hit[1]
+
+    built = _build_snapshot(owner, cats, top)
+    if use_cache:
+        with _cache_lock:
+            if len(_radar_cache) > 64:
+                _radar_cache.clear()
+            _radar_cache[key] = (time.monotonic(), built)
+    return built
+
+
+def _refresh_bg(key: tuple, owner: str, cats: list[str], top: int) -> None:
+    try:
+        built = _build_snapshot(owner, cats, top)
+        with _cache_lock:
+            _radar_cache[key] = (time.monotonic(), built)
+    except Exception as exc:
+        log.debug("radar background refresh failed: %s", exc)
+    finally:
+        with _cache_lock:
+            _refreshing.discard(key)
+
+
+def _build_snapshot(owner: str, cats: list[str], top: int) -> dict[str, Any]:
 
     # 1. Fetch halts + every category movers list in parallel.
     halts_raw: list[dict] = []

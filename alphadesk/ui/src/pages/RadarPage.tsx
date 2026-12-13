@@ -133,7 +133,8 @@ export default function RadarPage() {
     batchCancel.current = false
     setBatchProgress({ done: 0, total: targets.length })
     let done = 0
-    // Bounded concurrency (4 at a time) so OpenCode Go stays smooth.
+    // Bounded concurrency (2 at a time) so Cloud Run's 1 vCPU and 10-conn
+    // Cloud SQL pool stay fast and never queue behind batch briefs.
     const queue = [...targets]
     const worker = async () => {
       while (queue.length && !batchCancel.current) {
@@ -144,7 +145,7 @@ export default function RadarPage() {
         setBatchProgress(cur => (cur ? { done, total: cur.total } : null))
       }
     }
-    await Promise.all([worker(), worker(), worker(), worker()])
+    await Promise.all([worker(), worker()])
     setBatchProgress(null)
   }
 
