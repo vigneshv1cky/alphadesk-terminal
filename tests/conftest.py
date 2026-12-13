@@ -22,6 +22,10 @@ os.environ.setdefault("ALPHADESK_AUTH", "off")
 @pytest.fixture()
 def store(tmp_path, monkeypatch):
     """A fresh, isolated ledger per test."""
+    from alphadesk.ingest import options_flow as of
+    if of._saver is not None:
+        of._saver.submit(lambda: None).result(timeout=5)
+    of._states.clear()
     monkeypatch.setenv("ALPHADESK_DATA", str(tmp_path))
     import importlib
 
@@ -30,7 +34,10 @@ def store(tmp_path, monkeypatch):
     from alphadesk.ledger import store as store_mod
     importlib.reload(store_mod)
     store_mod.init()
-    return store_mod
+    yield store_mod
+    if of._saver is not None:
+        of._saver.submit(lambda: None).result(timeout=5)
+    of._states.clear()
 
 
 @pytest.fixture()

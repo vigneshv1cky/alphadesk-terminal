@@ -165,6 +165,44 @@ def _dedupe_articles(batches: list[list[dict]], limit: int = 12) -> list[dict]:
     return out[:limit]
 
 
+_CORP_NOISE = re.compile(
+    r"\b(?:class\s+[a-z]\s+)?(?:common|ordinary|voting|non-voting|depositary|american\s+depositary)\s+"
+    r"(?:stock|shares?)\b|\b(?:inc\.?|corp\.?|corporation|ltd\.?|limited|plc|llc|l\.p\.|n\.v\.|s\.a\.|co\.?)\b",
+    re.I,
+)
+_EXCERPT_FORMS = frozenset({"6-K", "8-K", "424B5", "S-1", "S-3", "F-1", "F-3", "SC 13D", "SC 13D/A", "SC 13G", "10-Q", "10-K"})
+_EXCERPT_ANCHOR = re.compile(r"(?:\[EXHIBIT|EXPLANATORY NOTE|Item\s+\d+\.\d+|PRESS RELEASE|HIGHLIGHTS)", re.I)
+
+
+def _clean_company_query(name: str, sym: str) -> str:
+    """Strip share-class and legal boilerplate so web search actually matches
+    (e.g. 'Tantech Holdings Ltd. Class A Common Shares' -> 'Tantech Holdings'). Pure."""
+    cleaned = re.sub(r"[,.]+", " ", _CORP_NOISE.sub(" ", name or ""))
+    cleaned = " ".join(cleaned.split()).strip()
+    if cleaned and cleaned.upper() != sym.upper():
+        return f"{cleaned} {sym}"
+    return f"{sym} stock"
+
+
+def _filing_excerpt(url: str, max_chars: int = 2400) -> str:
+    """Read the meaningful body of a recent 6-K/8-K/424B5 filing (including
+    Exhibit 99.x) so the model sees what the company actually filed instead of
+    only the bare form code."""
+    if not url:
+        return ""
+    try:
+        text = edgar.fetch_filing_with_exhibits(url, max_chars=8_000) or ""
+    except Exception:
+        return ""
+    text = " ".join(text.split())
+    if not text:
+        return ""
+    m = _EXCERPT_ANCHOR.search(text)
+    if m and m.start() > 80:
+        return text[m.start():m.start() + max_chars]
+    return text[:max_chars]
+
+
 def _live_web_search_fallback(owner: str, query: str, symbol: str, since_dt: datetime, limit: int = 6) -> list[dict]:
     """If the reader switched on the DuckDuckGo web-search source, run one
     fresh search for currencies, commodities or quiet ETFs/stocks."""
@@ -282,10 +320,15 @@ def why_moving(symbol: str, owner: str) -> dict[str, Any]:
         if sum(len(b) for b in news_batches) < 2:
             news_batches.append([a for a in direct_all if (a.get("published_at") or "") >= wide_cutoff])
 
-        # 6. Still sparse? Run a live DuckDuckGo news fallback by company/ETF name (when switched on)
+        # 6. Still sparse? Run a live DuckDuckGo news fallback with a cleaned
+        #    company name (stripped of "Ltd. Class A Common Shares"), then by
+        #    ticker if needed (when websearch is switched on).
         if sum(len(b) for b in news_batches) < 2:
-            web_q = f"{quote_name} {sym}" if quote_name and quote_name.upper() != sym else f"{sym} stock market news"
-            news_batches.append(_live_web_search_fallback(owner, web_q, sym, since_7d))
+            web_q = _clean_company_query(quote_name, sym)
+            got = _live_web_search_fallback(owner, web_q, sym, since_7d)
+            if not got and web_q != f"{sym} stock":
+                got = _live_web_search_fallback(owner, f'"{sym}" stock', sym, since_7d)
+            news_batches.append(got)
 
         # 7. Recent SEC filings (14d) for the symbol (or underlying stock of a single-stock ETF)
         for target_sym in ([sym, underlying_sym] if underlying_sym else [sym]):
@@ -319,7 +362,7 @@ def why_moving(symbol: str, owner: str) -> dict[str, Any]:
     # Build numbered source catalogue + fingerprint for cache invalidation
     sources_map: dict[str, dict[str, Any]] = {}
     prompt_lines: list[str] = []
-    fp_parts: list[str] = [sym, asset_kind]
+    fp_parts: list[str] = ["v2", sym, asset_kind]
 
     for i, a in enumerate(recent_news, 1):
         sid = f"N{i}"
@@ -337,22 +380,36 @@ def why_moving(symbol: str, owner: str) -> dict[str, Any]:
         prompt_lines.append(f"[{sid}] NEWS ({a.get('published_at') or ''}, {a.get('source') or ''}): {a.get('title') or ''}"
                             + (f" — {summ}" if summ else ""))
 
+    # READ MATERIAL FILING EXCERPTS (2026-12-13, caught on TANH +60%: a Form
+    # 6-K carries no 8-K item code or title, so passing bare "Form 6-K" hid
+    # the entire interim earnings release inside it). Read up to 2 recent
+    # material filings (6-K, 8-K, 424B5, S-3, etc.) with Exhibit 99.x.
+    excerpts_read = 0
     for i, f in enumerate(recent_filings, 1):
         sid = f"F{i}"
-        form = str(f.get("form") or "SEC")
+        form = str(f.get("form") or "SEC").replace("SCHEDULE ", "")
         fd = str(f.get("filing_date") or f.get("file_date") or "")[:10]
         items_str = str(f.get("items") or "").strip()
+        url = f.get("url") or ""
         sources_map[sid] = {
             "id": sid,
             "kind": "filing",
             "label": f"Form {form}",
             "title": f"Form {form}" + (f" (items {items_str})" if items_str else ""),
-            "url": f.get("url") or "",
+            "url": url,
             "at": fd,
             "accession": f.get("accession") or "",
         }
         fp_parts.append(str(f.get("accession") or ""))
-        prompt_lines.append(f"[{sid}] SEC FILING ({fd}): Form {form}" + (f", items: {items_str}" if items_str else ""))
+        excerpt = ""
+        if excerpts_read < 2 and form.upper() in _EXCERPT_FORMS and url:
+            excerpt = _filing_excerpt(url, max_chars=2400)
+            if excerpt:
+                excerpts_read += 1
+        line = f"[{sid}] SEC FILING ({fd}): Form {form}" + (f", items: {items_str}" if items_str else "")
+        if excerpt:
+            line += f"\n    Excerpt: {excerpt}"
+        prompt_lines.append(line)
 
     model = ai_client.chat_model()
     ref_key = f"{sym}:{hashlib.sha1('|'.join(fp_parts).encode('utf-8')).hexdigest()[:16]}"

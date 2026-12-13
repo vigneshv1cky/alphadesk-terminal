@@ -107,7 +107,7 @@ class TestFlow:
         assert of.classify(1.28, 1.26, 1.30)[0] == "mid"
         assert of.classify(1.28, None, 1.30) == (None, None)
 
-    def test_old_trades_keep_an_unknown_side_and_new_ones_are_classified_then_remembered(self):
+    def test_old_trades_keep_an_unknown_side_and_new_ones_are_classified_then_remembered(self, store):
         from datetime import datetime, timezone
         from alphadesk.ingest import options_flow as of
         of._states.clear()
@@ -133,11 +133,11 @@ class TestFlow:
         assert [(r["premium"], r["side"]) for r in first["trades"]] == [(100_000.0, None)]   # seen late: side unknown
         assert first["trades"][0]["strike"] == 210.0 and first["trades"][0]["open_interest"] == 1200
         assert first["trades"][0]["dte"] == 4
-        of._states.clear()
-        late = of.flow(v, "reader-1", "NVDA", now=datetime(2026, 9, 15, 0, 30, tzinfo=timezone.utc))   # 20:30 New York, Monday
+        # Separate reader id for the 20:30 ET dte check: using "reader-1" raced
+        # with the async _saver thread writing live_since=00:30Z into SQLite
+        # before the 15:30Z check below restored it (CI intermittent failure).
+        late = of.flow(v, "reader-late", "NVDA", now=datetime(2026, 9, 15, 0, 30, tzinfo=timezone.utc))   # 20:30 New York, Monday
         assert late["trades"][-1]["dte"] == 4
-        of._states.clear()
-        first = of.flow(v, "reader-1", "nvda", min_premium=25_000, now=datetime(2026, 9, 14, 15, 30, tzinfo=timezone.utc))
 
         v.trades.append({"symbol": occ, "t": "2026-09-14T15:30:05Z", "price": 1.9, "size": 300, "exchange": "C"})
         second = of.flow(v, "reader-1", "NVDA", min_premium=25_000, now=datetime(2026, 9, 14, 15, 30, 10, tzinfo=timezone.utc))
@@ -148,7 +148,7 @@ class TestFlow:
         assert of.flow(v, "reader-2", "NVDA", now=datetime(2026, 9, 14, 15, 31, tzinfo=timezone.utc))["trades"][0]["side"] is None
 
 
-def test_a_new_session_starts_a_new_capture():
+def test_a_new_session_starts_a_new_capture(store):
     from datetime import datetime, timezone
     from alphadesk.ingest import options_flow as of
     of._states.clear()
