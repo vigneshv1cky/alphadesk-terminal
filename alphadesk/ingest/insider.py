@@ -220,7 +220,9 @@ def get_insider_trades(symbol: str, limit: int = 20) -> list[dict] | None:
             if form != "4":
                 continue
             acc = recent["accessionNumber"][i]
-            if acc in kept:
+            # Upgrade legacy cached Form 4s stored before 10b5-1 tagging
+            # (2026-12-13) once; empty filings and already-tagged rows stay cached.
+            if acc in kept and all("plan_basis" in r for r in kept[acc]):
                 rows.extend(kept[acc])
                 if len(rows) >= limit:
                     break

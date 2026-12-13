@@ -1839,7 +1839,7 @@ def insider_form4_get(accessions: list[str]) -> dict[str, list[dict]]:
 def insider_form4_put(accession: str, symbol: str, rows: list[dict]) -> None:
     with _lock, _connect() as conn:
         conn.execute("INSERT INTO insider_form4 (accession, symbol, rows, saved_at) VALUES (?,?,?,?)"
-                     " ON CONFLICT (accession) DO NOTHING",
+                     " ON CONFLICT (accession) DO UPDATE SET rows=excluded.rows, saved_at=excluded.saved_at",
                      (accession, symbol.upper(), json.dumps(rows, separators=(",", ":")), int(time.time())))
 
 

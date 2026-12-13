@@ -356,3 +356,37 @@ def test_form4_tags_10b5_1_checkbox_footnote_ai_and_discretionary(store, monkeyp
     assert r2[0]["plan_10b5_1"] is True and r2[0]["plan_basis"] == "ai_footnote"
     assert "pre-arranged written trading plan" in (r2[0]["footnote"] or "")
     assert r2[1]["plan_10b5_1"] is False and r2[1]["plan_basis"] == "discretionary"
+
+
+def test_form4_cache_upgrades_legacy_rows_missing_plan_basis(store, monkeypatch):
+    from alphadesk.ingest import edgar, insider
+
+    insider._insider_cache.clear()
+    acc = "0001-26-000777"
+    # Pre-PR-#235 cached row with no plan_basis field.
+    store.insider_form4_put(acc, "NVDA", [{"symbol": "NVDA", "transaction_code": "S", "owner_name": "Old"}])
+    monkeypatch.setattr(edgar, "cik_for", lambda sym: "0001045810")
+    monkeypatch.setattr(edgar, "get_json", lambda url: {"filings": {"recent": {
+        "form": ["4"], "accessionNumber": [acc], "primaryDocument": ["form4.xml"], "filingDate": ["2026-12-10"],
+    }}})
+    monkeypatch.setattr(edgar, "_get", lambda url: b"""<?xml version="1.0"?>
+    <ownershipDocument>
+      <issuer><issuerName>NVIDIA</issuerName><issuerTradingSymbol>NVDA</issuerTradingSymbol></issuer>
+      <reportingOwner><reportingOwnerId><rptOwnerName>Jane</rptOwnerName></reportingOwnerId>
+        <reportingOwnerRelationship><isOfficer>1</isOfficer></reportingOwnerRelationship>
+      </reportingOwner>
+      <aff10b5One>1</aff10b5One>
+      <nonDerivativeTable><nonDerivativeTransaction>
+        <securityTitle><value>Common</value></securityTitle>
+        <transactionDate><value>2026-12-10</value></transactionDate>
+        <transactionCoding><transactionCode>S</transactionCode></transactionCoding>
+        <transactionAmounts><transactionShares><value>100</value></transactionShares>
+          <transactionPricePerShare><value>130</value></transactionPricePerShare>
+          <transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>
+        </transactionAmounts>
+      </nonDerivativeTransaction></nonDerivativeTable>
+    </ownershipDocument>""")
+
+    trades = insider.get_insider_trades("NVDA", limit=5)
+    assert trades and trades[0]["plan_10b5_1"] is True and trades[0]["plan_basis"] == "sec_checkbox"
+    assert store.insider_form4_get([acc])[acc][0]["plan_basis"] == "sec_checkbox"
