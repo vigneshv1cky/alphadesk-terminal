@@ -26,6 +26,12 @@
 # Usage:  scripts/set_production_keys.sh              show the plan, ask, apply
 #         scripts/set_production_keys.sh --print-only show the plan and stop
 #         scripts/set_production_keys.sh --unlock     turn the lock off
+#         scripts/set_production_keys.sh --plain-env  no Secret Manager: set the keys as plain
+#                                                     environment variables on the service. They
+#                                                     are then readable in the Cloud Run console
+#                                                     by anyone with access to the project, and
+#                                                     the values ride on one gcloud command line
+#                                                     (this machine only, while it runs).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -42,13 +48,15 @@ SERVICE="${DEPLOY_SERVICE:-alphadesk}"
 SOURCES_ON="${SOURCES_ON:-tradingview,finviz,websearch,pagereader}"
 G=(gcloud --account "$ACCOUNT" --project "$PROJECT")
 
-mode="apply"
-case "${1:-}" in
-  --print-only) mode="print" ;;
-  --unlock) mode="unlock" ;;
-  "") ;;
-  *) echo "usage: $0 [--print-only|--unlock]" >&2; exit 2 ;;
-esac
+mode="apply"; plain=0
+for arg in "$@"; do
+  case "$arg" in
+    --print-only) mode="print" ;;
+    --unlock) mode="unlock" ;;
+    --plain-env) plain=1 ;;
+    *) echo "usage: $0 [--print-only|--unlock|--plain-env]" >&2; exit 2 ;;
+  esac
+done
 
 if [[ "$mode" == "unlock" ]]; then
   echo "This turns the lock OFF on $SERVICE ($PROJECT, $REGION, as $ACCOUNT):"
@@ -92,6 +100,34 @@ secret_name() { printf 'alphadesk-%s' "$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"; 
 IFS=$'\n' names=($(printf '%s\n' "${names[@]}" | sort)); unset IFS
 
 # ── the plan ────────────────────────────────────────────────────────────────
+if ((plain)); then
+  for n in "${names[@]}"; do
+    case "$(val "$n")" in *@*) echo "$n contains an @, which this mode uses as a separator: use Secret Manager" >&2; exit 1 ;; esac
+  done
+  pairs=""; for n in "${names[@]}"; do pairs+="${pairs:+@}$n=<value>"; done
+  settings="ALPHADESK_KEYS_FROM_SETTINGS=on@ALPHADESK_SOURCES_ON=$SOURCES_ON"
+  echo
+  echo "PLAN, PLAIN ENVIRONMENT VARIABLES (project $PROJECT, service $SERVICE in $REGION, as $ACCOUNT)"
+  echo "Settings found (values are never shown): ${names[*]}"
+  echo "ONE update of the service, adding only these (all other settings untouched):"
+  echo "  gcloud run services update $SERVICE --region $REGION \\"
+  echo "    --update-env-vars '^@^$pairs@$settings'"
+  echo "No Secret Manager. The values become environment variables of the service: visible in the Cloud"
+  echo "Run console and the service's configuration to anyone with access to the project."
+  echo "Free sources switched on by the setting: $SOURCES_ON  (others: yahoo, nasdaq, social; add them with"
+  echo "SOURCES_ON=... $0 --plain-env). At the next start EVERY other key or switch stored on the live"
+  echo "site is REMOVED, including a key not listed above."
+  echo "This starts a new revision. After it, the website refuses every key and source change;"
+  echo "the Account page shows them read-only. To undo:  $0 --unlock"
+  echo
+  [[ "$mode" == "print" ]] && exit 0
+  read -r -p "Type yes to run it: " ok; [[ "$ok" == "yes" ]] || { echo "not run"; exit 1; }
+  real=""; for n in "${names[@]}"; do real+="${real:+@}$n=$(val "$n")"; done
+  "${G[@]}" run services update "$SERVICE" --region "$REGION" --update-env-vars "^@^$real@$settings"
+  echo
+  echo "Done. Check the Account page: it should say keys and sources are set in the server's settings."
+  exit 0
+fi
 sa="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format='value(spec.template.spec.serviceAccountName)')"
 if [[ -z "$sa" ]]; then
   num="$("${G[@]}" projects describe "$PROJECT" --format='value(projectNumber)')"
