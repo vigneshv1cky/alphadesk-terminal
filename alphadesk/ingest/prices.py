@@ -104,13 +104,26 @@ class SourceUnavailable(Exception):
     Retry-After; an empty list stays what it is, nothing there."""
 
 
-# THE OVERNIGHT SESSION (2026-09-11). US equities trade 20:00–04:00 ET on
-# the Blue Ocean ATS, Sunday night to Friday morning, and theirs draws that
-# session in its own tint. Neither the consolidated tape nor IEX carries
-# those prints; Alpaca publishes the Blue Ocean feed ("boats") separately,
-# on the free key. Adding it is NOT the tape-mixing the one-tape rule
-# forbids: that rule is about the SAME session at two volume scales. The
-# overnight session has one venue, and Blue Ocean is the whole of it.
+# THE OVERNIGHT SESSION (2026-09-11; the last part rewritten 2026-12-12).
+# US equities trade 20:00–04:00 ET, Sunday night to Friday morning, and
+# theirs draws that session in its own tint. Until 2026-12-06 it was the
+# Blue Ocean ATS's alone: neither the consolidated tape nor IEX carried those
+# prints, and Alpaca publishes the Blue Ocean feed ("boats") separately, on
+# the free key. Adding it was NOT the tape-mixing the one-tape rule forbids:
+# that rule is about the SAME session at two volume scales.
+#
+# THE TWO FEEDS NOW OVERLAP. Five exchanges joined the night on 2026-12-06,
+# and from 21:00 the consolidated tape carries the ATSs' trades too, as
+# reported prints (exchange code "D"), so the Blue Ocean feed repeats them.
+# Measured on the night of 9 December: of Blue Ocean's prints between 21:00
+# and 04:00, 99.9% were also on the tape (NVDA 12,850 of 12,859, TSLA 2,968
+# of 2,971), and the same match with the clock shifted found 0.1%. What the
+# Blue Ocean feed adds is the 20:00–21:00 hour, when the exchanges and the
+# tape are paused, and the newest minutes a free key's 15-minute hold-back
+# leaves off the tape. So the rule is a UNION BY TIMESTAMP with the
+# consolidated bar winning a clash; ADDING the two would count most of the
+# night twice (a sum was nearly built on 2026-12-12: a total that added them
+# ran 10% above the real night). The chart holds 98–100% of the night's shares.
 _OVERNIGHT_START_MIN = 20 * 60
 
 
@@ -124,8 +137,10 @@ def _is_overnight(ts) -> bool:
 
 
 def merge_overnight(bars: list[dict], night: list[dict]) -> list[dict]:
-    """Union by timestamp, the day sessions' bars winning a collision;
-    chronological. Pure, so it can be tested without a socket."""
+    """Union by timestamp, the consolidated bar winning a collision (the two
+    feeds overlap from 21:00, so a clash is the SAME trades twice and the
+    bars are never added); chronological. Pure, so it can be tested without a
+    socket."""
     if not night:
         return bars
     have = {b["ts"].timestamp() for b in bars}
