@@ -170,11 +170,16 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
   const scrapedOn = scrapedSources.filter(v => stored("prices", v.name)).length
   const stories = newsRows.reduce((n, r) => n + (r.stories_24h ?? 0), 0)
 
-  // The vault's absence and an insecure origin are the page's whole message
-  // when they apply: nothing below can be saved.
-  const blocked = data && !data.vault ? (
+  // NO UNLOCKED / EMPTY FLASH BEFORE /api/keys LANDS (2026-12-13, owner's
+  // 60 fps recording: on a locked Cloud Run instance, /api/data/vendors
+  // landed 0.67-1.10s ahead of /api/keys, flashing "0 of 6 connected", six
+  // "Connect" buttons, "Add feed" and "Add key" for 40-66 frames before
+  // disappearing). Hold the key tables on Loading until /api/keys answers.
+  const blocked = !data ? (
+    <Empty>Loading</Empty>
+  ) : !data.vault ? (
     <Empty>
-      The vault isn't enabled on this instance — the operator sets
+      The vault isn&apos;t enabled on this instance — the operator sets
       ALPHADESK_VAULT_KEY to turn it on.
     </Empty>
   ) : insecure ? <Empty>Keys are entered over HTTPS only.</Empty> : null
@@ -191,7 +196,7 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
           that does not exist. */}
       <Widget span={12} title={<Heading>Market data</Heading>} bodyClassName="@container"
               subtitle="each panel uses the first connected vendor that carries it"
-              actions={keyedVendors.length ? (
+              actions={data && keyedVendors.length ? (
                 <span className="flex items-center gap-2">
                   {/* Only with something to export, and only where the vault can open it. */}
                   {data?.vault && (data?.keys ?? []).length > 0 && (
@@ -340,7 +345,7 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
       {scrapedSources.length > 0 && (
         <Widget span={12} title={<Heading>Sources without a key</Heading>} bodyClassName="@container"
                 subtitle="public pages this server reads — asked only where no vendor you keyed answered"
-                actions={<Pill tone={scrapedOn ? "warn" : "muted"}>{scrapedOn} of {scrapedSources.length} on</Pill>}>
+                actions={data ? <Pill tone={scrapedOn ? "warn" : "muted"}>{scrapedOn} of {scrapedSources.length} on</Pill> : undefined}>
           {blocked ?? (
             <>
               {scrapedSources.map(v => {
@@ -699,10 +704,10 @@ function StatStrip({ open }: { open: boolean }) {
              style={{ gridColumn: "span 12 / span 12" }} aria-label="Account totals">
       <div className="grid grid-cols-1 @[640px]:grid-cols-4">
         <StatCell label="Market data"
-                  value={keyed.length
+                  value={keys && keyed.length
                     ? `${connected} of ${keyed.length} vendors${scraped ? ` · ${scraped} scraped` : ""}`
                     : "—"} />
-        <StatCell label="News" value={feeds.length ? `${stories.toLocaleString()} stories · 24h` : "no feed"} />
+        <StatCell label="News" value={!keys ? "—" : feeds.length ? `${stories.toLocaleString()} stories · 24h` : "no feed"} />
         <StatCell label="Agent access" value={`${plural(apps, "app")} · ${plural(live, "token")}`} to="/agent-access" />
         <StatCell label="Session" value={open ? "Open instance" : "14 days · HMAC"} />
       </div>
@@ -768,7 +773,7 @@ export default function AccountPage() {
   // last panel. Inside the grid, the board's 120px of trailing air sat under
   // it and left it floating. That air is the board's rule, not this page's.
   return (
-    <div className={`flex min-h-full flex-col ${locked ? "keys-locked" : ""}`}>
+    <div className={`flex min-h-full flex-col ${!keyData || locked ? "keys-locked" : ""}`}>
     <div className="collage mx-auto w-full max-w-[1160px] !pb-4 !pl-4">
       {locked && (
         <section className="flex min-w-0 items-start gap-3 rounded-lg border border-card-border bg-card px-4 py-3 text-body leading-[1.5] text-muted-foreground shadow-card"
