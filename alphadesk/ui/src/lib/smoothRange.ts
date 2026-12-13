@@ -40,7 +40,13 @@ export function settleRange(held: Range, target: Range, shrinkAbove = 1.35, slac
     const have = held.max - held.min
     return have > need * shrinkAbove ? target : held
   }
-  return { min: Math.min(held.min, target.min), max: Math.max(held.max, target.max) }
+  const union = { min: Math.min(held.min, target.min), max: Math.max(held.max, target.max) }
+  // NEVER STRAND AT A GIANT UNION (2026-12-13, the owner's NVDA screenshot:
+  // visible bars $122–$145 squashed into the bottom of a $120–$240 axis).
+  // When the visible bars move cleanly to a different level so the union of
+  // the old range and the new one is much wider than the new bars need,
+  // settle directly to the new target instead of keeping both levels on screen.
+  return union.max - union.min > need * shrinkAbove ? target : union
 }
 
 const reduced = () => {

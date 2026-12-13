@@ -283,6 +283,17 @@ export function ChartCanvas({
    * window along so the newest bar stays visible. A reader who has scrolled
    * back to look at yesterday is left exactly where they are.
    */
+  const panesH = panes.reduce((n, p) => n + p.height, 0)
+  const priceH = Math.max(40, box.h - AXIS_H - panesH)
+  const plotW = Math.max(10, box.w - AXIS_W)
+  // Where the SERIES lives. `plotW` stays the full drawing width, so anything
+  // that belongs to the axis rather than to the data keeps reaching it.
+  const seriesW = Math.max(10, plotW - AXIS_GAP)
+  // The width the spacing floor reads, once the plot has been MEASURED: before
+  // the first layout the box is zero wide, and a floor applied to that opened
+  // a fresh series on five candles.
+  const fitW = box.w > 0 ? seriesW : undefined
+
   /** Whether the reader has moved the view since the series opened. History
    * is asked for only then: a range whose focus starts at bar 0 (a daily
    * range, 5D with exactly five sessions) would otherwise page at rest, and
@@ -301,6 +312,20 @@ export function ChartCanvas({
     return { from: edgeLen - span, to: edgeLen + Math.max(1, span * RIGHT_GAP) }
   }
   const prevSeries = useRef({ id: seriesId, len: bars.length, lastT: bars[bars.length - 1]?.t })
+  // NEVER FRAME A NEW SERIES WITH THE OLD VIEW (2026-12-13, the owner's NVDA
+  // screenshot: switching 1D -> 3M at 1h rendered one frame with the old 1D
+  // view [0..221] against the new 1,610-bar series, computing the Y-axis from
+  // October's $243 high and locking the axis at $120-$240 over December's
+  // $128 candles). Derive the fresh view and clamped span synchronously for
+  // this render so the Y-axis and painted candles never see stale bar indices.
+  const seriesChanged = prevSeries.current.id !== seriesId
+  const rawActiveView = seriesChanged ? focusView() : view
+  const widestNow = maxSpan(bars.length, fitW)
+  const activeView = rawActiveView && rawActiveView.to - rawActiveView.from > widestNow + 0.01
+    ? { from: rawActiveView.to - widestNow, to: rawActiveView.to }
+    : rawActiveView
+  const activeHeld = seriesChanged ? null : held
+  const activeYZoom = seriesChanged ? 1 : yZoom
   useEffect(() => {
     const was = prevSeries.current
     prevSeries.current = { id: seriesId, len: bars.length, lastT: bars[bars.length - 1]?.t }
@@ -399,16 +424,6 @@ export function ChartCanvas({
     return () => window.clearTimeout(id)
   }, [seriesId, bars.length, view])
 
-  const panesH = panes.reduce((n, p) => n + p.height, 0)
-  const priceH = Math.max(40, box.h - AXIS_H - panesH)
-  const plotW = Math.max(10, box.w - AXIS_W)
-  // Where the SERIES lives. `plotW` stays the full drawing width, so anything
-  // that belongs to the axis rather than to the data keeps reaching it.
-  const seriesW = Math.max(10, plotW - AXIS_GAP)
-  // The width the spacing floor reads, once the plot has been MEASURED: before
-  // the first layout the box is zero wide, and a floor applied to that opened
-  // a fresh series on five candles.
-  const fitW = box.w > 0 ? seriesW : undefined
   // The plot can narrow under a view (a resize, a panel opening): the view
   // keeps its right edge and gives up its oldest bars rather than packing
   // candles under MIN_BAR_PX apart.
@@ -424,8 +439,8 @@ export function ChartCanvas({
   const onFitRef = useRef(onFitBars)
   onFitRef.current = onFitBars
   useEffect(() => { if (plotW > 40) onFitRef.current?.(fitCount) }, [fitCount, plotW])
-  const from = view?.from ?? 0
-  const to = view?.to ?? Math.max(1, bars.length)
+  const from = activeView?.from ?? 0
+  const to = activeView?.to ?? Math.max(1, bars.length)
 
   /** What the SERIES is drawn from. Heikin Ashi redraws the bars; every
    * other kind draws the real ones. The hover readout, the price tag and the
@@ -460,8 +475,8 @@ export function ChartCanvas({
     // until it is handed back, and that is what makes it usable for reading
     // one level across a long stretch of history. Double-click the gutter to
     // return to fitting the bars on screen.
-    if (held) return held
-    if (yZoom === 1) return fitted
+    if (activeHeld) return activeHeld
+    if (activeYZoom === 1) return fitted
     // Expand or contract about the MIDDLE of the fitted range, so the series
     // stays put while the scale opens up around it rather than sliding. On
     // the log scale the middle is the LOG middle: the linear centre of 10 to
@@ -470,17 +485,17 @@ export function ChartCanvas({
     // negative floor).
     if (scaleMode === "log" && fitted.min > 0) {
       const lo = Math.log(fitted.min), hi = Math.log(fitted.max)
-      const c = (lo + hi) / 2, h = (hi - lo) / 2 / yZoom
+      const c = (lo + hi) / 2, h = (hi - lo) / 2 / activeYZoom
       return { min: Math.exp(c - h), max: Math.exp(c + h) }
     }
     const centre = (fitted.min + fitted.max) / 2
-    const half = (fitted.max - fitted.min) / 2 / yZoom
+    const half = (fitted.max - fitted.min) / 2 / activeYZoom
     return { min: centre - half, max: centre + half }
-  }, [bars, drawBars, from, to, scaleMode, yZoom, held, topInset, priceH, provSlots, baseClose])
+  }, [bars, drawBars, from, to, scaleMode, activeYZoom, activeHeld, topInset, priceH, provSlots, baseClose])
   // The axis glides to the range the visible bars fit, rather than jumping at
-  // every zoom or pan step; a new series, a hand-set scale and a dragged one
-  // are not eased (lib/smoothRange).
-  const { min, max } = useSmoothedRange(targetRange, seriesId ?? "", !held && yZoom === 1)
+  // every zoom or pan step; a new series, the first measured layout, a
+  // hand-set scale and a dragged one are not eased (lib/smoothRange).
+  const { min, max } = useSmoothedRange(targetRange, `${seriesId ?? ""}|${fitW ? 1 : 0}`, !activeHeld && activeYZoom === 1)
 
   // Memoized on its six numbers, and that memo is load-bearing rather than an
   // optimization. `s` feeds the projection effect's dep array, and the effect
