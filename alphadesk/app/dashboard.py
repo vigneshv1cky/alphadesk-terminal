@@ -1347,6 +1347,21 @@ def api_trading_halts(limit: int = 100):
     return payload
 
 
+@app.get("/api/radar")
+def api_radar(categories: str = "", top: int = 12):
+    """Live Catalyst Radar (2026-12-13): halts + top gainers + top losers
+    across stocks, ETFs, crypto, currencies and commodities, joined on the
+    server to each symbol's newest headline, recent SEC filing and cached AI
+    brief (zero AI calls on load)."""
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import radar
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    cats = [c.strip().lower() for c in categories.split(",") if c.strip()] or None
+    return radar.snapshot(owner, categories=cats, top=max(4, min(top, 25)))
+
+
 @app.get("/api/sectors")
 def api_sectors():
     """The Sectors page: the eleven S&P sector funds and a set of industry

@@ -23,6 +23,7 @@ import { HeaderTips, btnCls } from "@/components/terminal"
 // difference is the chunk.
 const PAGE_IMPORTS = {
   DashboardPage: () => import("@/pages/DashboardPage"),
+  RadarPage: () => import("@/pages/RadarPage"),
   NewsPage: () => import("@/pages/NewsPage"),
   FilingsPage: () => import("@/pages/FilingsPage"),
   PostsPage: () => import("@/pages/PostsPage"),
@@ -45,9 +46,10 @@ const PAGE_IMPORTS = {
 }
 
 /** Fetched ahead in this order: the pages a reader moves between first. */
-const WARM_ORDER: (keyof typeof PAGE_IMPORTS)[] = ["DashboardPage", "NewsPage", "FilingsPage", "PostsPage", "AnalysisPage", "SectorsPage", "ChartPage", "CompanyPage", "OptionsPage", "EarningsPage", "CalendarsPage", "PortfolioPage", "CustomViewPage", "AccountPage", "AgentAccessPage", "ThemePage", "TermsPage", "PrivacyPage", "DisclaimerPage", "AboutPage"]
+const WARM_ORDER: (keyof typeof PAGE_IMPORTS)[] = ["DashboardPage", "RadarPage", "NewsPage", "FilingsPage", "PostsPage", "AnalysisPage", "SectorsPage", "ChartPage", "CompanyPage", "OptionsPage", "EarningsPage", "CalendarsPage", "PortfolioPage", "CustomViewPage", "AccountPage", "AgentAccessPage", "ThemePage", "TermsPage", "PrivacyPage", "DisclaimerPage", "AboutPage"]
 
 const DashboardPage = lazy(PAGE_IMPORTS.DashboardPage)
+const RadarPage = lazy(PAGE_IMPORTS.RadarPage)
 const NewsPage = lazy(PAGE_IMPORTS.NewsPage)
 const FilingsPage = lazy(PAGE_IMPORTS.FilingsPage)
 const PostsPage = lazy(PAGE_IMPORTS.PostsPage)
@@ -103,6 +105,7 @@ function warmPages() {
 const TITLES: Record<string, string> = {
   "/markets": "Markets · AlphaDesk",
   "/sectors": "Sectors · AlphaDesk",
+  "/radar": "Radar · AlphaDesk",
   "/analysis": "Analysis · AlphaDesk",
   "/news": "News · AlphaDesk",
   "/filings": "Filings · AlphaDesk",
@@ -315,6 +318,7 @@ function Shell({ userEmail }: { userEmail?: string | null }) {
             <Routes>
               <Route path="/" element={<Navigate to="/markets" replace />} />
               <Route path="/markets" element={<DashboardPage />} />
+              <Route path="/radar" element={<RadarPage />} />
               <Route path="/sectors" element={<SectorsPage />} />
               <Route path="/analysis" element={<AnalysisPage />} />
               {/* Compare folded into Portfolio (2026-09-16): same board

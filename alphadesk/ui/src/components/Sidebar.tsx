@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { NavLink, useLocation, useNavigate } from "react-router-dom"
-import { Activity, Building2, CalendarDays, CalendarRange, ChartCandlestick, ChevronDown, ChevronLeft, FileText, Layers3, LayoutGrid, LineChart, MessageSquare, Newspaper, Plus, LayoutDashboard, Plug, Star, UserRound,
+import { Activity, Building2, CalendarDays, CalendarRange, ChartCandlestick, ChevronDown, ChevronLeft, FileText, Layers3, LayoutGrid, LineChart, MessageSquare, Newspaper, Plus, LayoutDashboard, Plug, Radar, Star, UserRound,
 } from "lucide-react"
 import { useAuthMe, useThemes } from "@/lib/queries"
 import { useNarrowViewport } from "@/lib/viewport"
@@ -29,6 +29,7 @@ const VIEWS = [
   { to: "/portfolio", label: "Portfolio", Icon: Star },
   { to: "/chart", label: "Chart", Icon: ChartCandlestick },
   { to: "/markets", label: "Markets", Icon: Activity },
+  { to: "/radar", label: "Radar", Icon: Radar },
   { to: "/sectors", label: "Sectors", Icon: LayoutGrid },
   // The market over a stretch of time rather than a day (2026-11-23).
   { to: "/analysis", label: "Analysis", Icon: LineChart },
