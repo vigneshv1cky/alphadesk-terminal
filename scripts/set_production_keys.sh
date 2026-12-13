@@ -106,6 +106,9 @@ echo "Then ONE update of the service, adding only these (all other settings unto
 echo "  gcloud run services update $SERVICE --region $REGION \\"
 echo "    --update-secrets $updates \\"
 echo "    --update-env-vars '^@^ALPHADESK_KEYS_FROM_SETTINGS=on@ALPHADESK_SOURCES_ON=$SOURCES_ON'"
+echo "Free sources switched on by the setting: $SOURCES_ON  (others: yahoo, nasdaq, social; add them with"
+echo "SOURCES_ON=... $0). At the next start EVERY other key or switch stored on the live site is REMOVED,"
+echo "including a key not listed above (the Alpaca key is listed only if it was found or typed here)."
 echo "This starts a new revision. After it, the website refuses every key and source change;"
 echo "the Account page shows them read-only. To undo:  $0 --unlock"
 echo
