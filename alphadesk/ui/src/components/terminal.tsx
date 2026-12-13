@@ -565,6 +565,7 @@ export function Widget({
         </div>
       )}
       <div
+        ref={!(fillsSection || typeof bodyHeight === "string") && typeof bodyHeight === "number" ? scrollRef : undefined}
         // A MINIMUM plus flex, not a fixed height.
         //
         // Grid rows stretch every tile to the tallest one in the row, so the

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { QueryFailure } from "@/components/KeyPrompt"
 import { HeadlineTickers } from "@/components/HeadlineTickers"
@@ -16,6 +16,7 @@ import { registerWidget } from "@/widgets/registry"
 import { TILE_BODY_HEIGHT } from "@/widgets/tile"
 import { newsTime } from "@/lib/newsClock"
 import { usePersistedState } from "@/lib/keptState"
+import { useReturnScroll } from "@/lib/scrollReturn"
 
 /** The tiles AlphaDesk ships with.
  *
@@ -72,7 +73,18 @@ export function NewsTape({ span = 6 }: {
   // a ticker chip now scopes the board, opening a story and then picking one
   // of its symbols would have shut the story in the act of following it.
   const [open, setOpen] = useState<NewsArticle | null>(null)
-  const setOpenId = (h: NewsArticle | null) => setOpen(h)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const kind = view.kind
+  const rememberScroll = useReturnScroll({
+    reading: open != null,
+    resetKey: `${active}|${scoped}|${kind}`,
+    getTop: () => scrollRef.current?.scrollTop ?? 0,
+    setTop: y => { if (scrollRef.current) scrollRef.current.scrollTop = y },
+  })
+  const setOpenId = (h: NewsArticle | null) => {
+    if (h) rememberScroll()
+    setOpen(h)
+  }
   // SOCIAL POSTS RIDE IN THE NEWS LIST (2026-09-23), newest first among the
   // stories, and only on the whole window: a post carries no ticker — the
   // source deliberately reads none out of its text — so it can never belong
@@ -87,7 +99,6 @@ export function NewsTape({ span = 6 }: {
   // no way to take them out, so a tile called Market News could not be made
   // to show only news. Three states, because both directions are wanted: the
   // mixed stream, the stories alone, and the posts alone.
-  const kind = view.kind
   // ASKED WHETHER OR NOT THE TILE IS SCOPED (2026-09-23, the reader: "I
   // dont see any from trumpstruth.org"). This was gated on the tile being
   // UNSCOPED, and the tile is scoped whenever a chip is marked on the board
@@ -163,6 +174,7 @@ export function NewsTape({ span = 6 }: {
       ? `${livePosts.length} posts, newest first`
       : `${headlines.length} headlines, newest first`}
     scroll={TILE_BODY_HEIGHT}
+    scrollRef={scrollRef}
     // The list fills its cap, so reserve it while loading rather than
     // growing into it and shoving the board down (2026-09-25, #72).
     minBody={news.isPending ? TILE_BODY_HEIGHT : undefined}

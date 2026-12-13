@@ -15,6 +15,7 @@ import { storyKind, KIND_LABEL, type StoryKind } from "@/lib/newsKind"
 import { Btn, Empty, fieldCls, Widget, btnCls } from "@/components/terminal"
 import { newsTime } from "@/lib/newsClock"
 import { useWindowedRows } from "@/lib/windowedRows"
+import { useReturnScroll } from "@/lib/scrollReturn"
 import { matchesStory, taggedWith, tickersIn } from "@/lib/newsMatch"
 import { useQuery } from "@tanstack/react-query"
 
@@ -100,9 +101,11 @@ export default function NewsPage() {
   }
   const err = error ? String(error.message ?? error) : null
 
-  // Arriving from another screen's headline: bring the selected row into
-  // view once the list has rendered it.
-  const arrived = useRef(false)
+  // Arriving from another screen's headline with ?article= in the URL: bring
+  // that row into view once. When there was no ?article= on arrival, mark it
+  // already done so clicking a headline inside the list does not jump the
+  // reader's scroll position.
+  const arrived = useRef(!params.get("article"))
 
   // Older pages the reader loaded below the window, and a search of all
   // stored news that replaces the list while it is open (2026-09-15).
@@ -252,10 +255,11 @@ export default function NewsPage() {
   // measured on the owner's board — an estimate only, corrected per row as
   // each one is seen. A change of filter is a different list, so the
   // measurements are thrown away with it.
+  const filterResetKey = `${needle}|${taggedOnly}|${onBoard}|${source}|${feed}|${kind}|${search?.q ?? ""}`
   const win = useWindowedRows({
     count: shown.length,
     estimate: 104,
-    resetKey: `${needle}|${taggedOnly}|${onBoard}|${source}|${feed}|${kind}|${search?.q ?? ""}`,
+    resetKey: filterResetKey,
   })
 
   // ARRIVING WITH A STORY IN THE URL scrolls to it once. It is placed by
@@ -314,6 +318,16 @@ export default function NewsPage() {
     setParams(next, { replace: true })
   }
   const readingInList = oneColumn && open != null
+  const rememberScroll = useReturnScroll({
+    reading: readingInList,
+    resetKey: filterResetKey,
+    getTop: win.scrollTop,
+    setTop: win.scrollTo,
+  })
+  const openStory = (id: string) => {
+    if (oneColumn) rememberScroll()
+    setOpenId(id)
+  }
 
   // The reader appears when a headline is pressed and not before (the
   // reader's call, 2026-09-11 — the same shape as the earnings insights
@@ -460,7 +474,7 @@ export default function NewsPage() {
                       board.onBoard.has(a.article_id) ? "shadow-[inset_3px_0_0_var(--accent)]" : ""}`}>
                   <button
                     type="button"
-                    onClick={() => setOpenId(a.article_id)}
+                    onClick={() => openStory(a.article_id)}
                     onDoubleClick={() => { if (on) closeStory() }}
                     aria-current={on ? "true" : undefined}
                     className={`block w-full px-3 py-3 text-left`}

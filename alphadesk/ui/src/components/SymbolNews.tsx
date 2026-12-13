@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { QueryFailure } from "@/components/KeyPrompt"
 import { NewsReader } from "@/components/NewsReader"
 import { OlderNews } from "@/components/OlderNews"
@@ -7,6 +7,7 @@ import { useSymbolNews } from "@/lib/queries"
 import { useOlderNews } from "@/lib/olderNews"
 import { Empty, Widget } from "@/components/terminal"
 import { newsTime } from "@/lib/newsClock"
+import { findScrollParent, useReturnScroll } from "@/lib/scrollReturn"
 
 /** Headlines for ONE company over the whole news window (three days), asked
  * of the server per symbol (2026-09-18). It used to filter the shared
@@ -36,6 +37,19 @@ export function SymbolNews({ symbol, span = 4, scroll = 300, framed = true }: {
   const { shown: headlines, older, state, loadMore, reset } = useOlderNews(data?.articles ?? [], matches, symbol)
   const [openId, setOpenId] = useState<string | null>(null)
   const open = headlines.find(h => h.article_id === openId) ?? null
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const scroller = () => (framed ? scrollRef.current : findScrollParent(anchorRef.current))
+  const rememberScroll = useReturnScroll({
+    reading: open != null,
+    resetKey: symbol,
+    getTop: () => scroller()?.scrollTop ?? 0,
+    setTop: y => { const el = scroller(); if (el) el.scrollTop = y },
+  })
+  const openStory = (id: string) => {
+    rememberScroll()
+    setOpenId(id)
+  }
 
   const More = (
     <OlderNews state={state} onLoad={() => void loadMore()} onReset={reset} loaded={older.length}
@@ -61,7 +75,7 @@ export function SymbolNews({ symbol, span = 4, scroll = 300, framed = true }: {
             <button
               key={h.article_id}
               type="button"
-              onClick={() => setOpenId(h.article_id)}
+              onClick={() => openStory(h.article_id)}
               className="row-rule block w-full rounded-none px-3 py-3 text-left hover:bg-foreground/5"
             >
               {/* Same row anatomy as the market tape (widgets/builtin), so
@@ -83,7 +97,7 @@ export function SymbolNews({ symbol, span = 4, scroll = 300, framed = true }: {
       )}
     </>
   )
-  if (!framed) return <div className="min-w-0">{body}</div>
+  if (!framed) return <div ref={anchorRef} className="min-w-0">{body}</div>
   return (
     <Widget
       span={span}
@@ -91,6 +105,7 @@ export function SymbolNews({ symbol, span = 4, scroll = 300, framed = true }: {
       title="News"
       subtitle={headlines.length ? `${headlines.length} in the window${coin ? " · all crypto and what moves it" : ""}` : undefined}
       scroll={scroll}
+      scrollRef={scrollRef}
     >
       {body}
     </Widget>
