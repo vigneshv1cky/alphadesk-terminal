@@ -1,6 +1,10 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useMutation } from "@tanstack/react-query"
+import { Sparkles } from "lucide-react"
+import { api, type FilingExplain } from "@/lib/api"
 import { useBoardSymbols } from "@/lib/boardSymbols"
-import { Empty, btnCls } from "@/components/terminal"
+import { useUserKeys } from "@/lib/queries"
+import { Btn, Empty, btnCls } from "@/components/terminal"
 import {
   describeFiling, dayLabel, filingKey, groupByDay, moveSelection, otherTickers, timeLabel,
   type ReaderFiling,
@@ -28,14 +32,33 @@ export function FilingsReader({ rows, unavailable, groups, unlistedHidden, filte
   filtered: boolean
 }) {
   const { add } = useBoardSymbols()
+  const { data: userKeys } = useUserKeys()
+  const aiOn = Boolean(userKeys?.ai_enabled)
   const keys = useMemo(() => rows.map(filingKey), [rows])
   const [picked, setPicked] = useState<string | null>(null)
+  const [explained, setExplained] = useState<Record<string, FilingExplain>>({})
   const refs = useRef(new Map<string, HTMLButtonElement>())
   // The chosen filing stays chosen across the feed's refreshes (its key does not
   // change); if the filter drops it, the first row stands in.
   const at = picked ? keys.indexOf(picked) : -1
   const idx = at >= 0 ? at : 0
   const sel = rows[idx]
+  const selKey = sel ? filingKey(sel) : ""
+  const explain = useMutation({
+    mutationFn: (f: ReaderFiling) => api.filingExplain({
+      url: f.url ?? "",
+      form: f.form,
+      company: f.company ?? undefined,
+      accession: f.accession ?? undefined,
+    }),
+    onSuccess: (res, f) => {
+      setExplained(cur => ({ ...cur, [filingKey(f)]: res }))
+    },
+  })
+  useEffect(() => {
+    explain.reset()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selKey])
   const off = Object.entries(unavailable ?? {})
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -153,7 +176,54 @@ export function FilingsReader({ rows, unavailable, groups, unlistedHidden, filte
               Add {ticker} to the board
             </button>
           )}
+          {aiOn && sel.url && (
+            <Btn size="lg" variant="strong" disabled={explain.isPending} onClick={() => explain.mutate(sel)}>
+              <Sparkles className="h-[12px] w-[12px]" aria-hidden="true" />
+              {explain.isPending ? "Reading filing" : explained[selKey] ? "Refresh check" : "Plain English & dilution check"}
+            </Btn>
+          )}
         </div>
+        {explain.isError && (
+          <p className="text-caption text-loss">
+            Could not read this filing — {String((explain.error as Error)?.message ?? explain.error)}
+          </p>
+        )}
+        {explained[selKey] && (() => {
+          const ex = explained[selKey]
+          return (
+            <div className="rounded-md border border-card-border bg-panel p-3.5 text-body">
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-label text-muted-foreground">
+                <span className="font-semibold text-foreground">Plain English &amp; dilution check</span>
+                <span>AI breakdown · hover any fact for its verbatim filing quote</span>
+              </div>
+              {ex.dilution.present && ex.dilution.summary && (
+                <div className="mb-2.5 rounded-sm border border-loss/40 bg-loss/10 px-2.5 py-2 text-caption text-foreground"
+                     title={ex.dilution.quote ? `Verbatim in filing: “${ex.dilution.quote}”` : undefined}>
+                  <span className="font-semibold text-loss">Dilution / share-supply notice:</span>{" "}
+                  {ex.dilution.summary}
+                </div>
+              )}
+              <p className="leading-[1.55] text-foreground">{ex.plain_english}</p>
+              {ex.key_facts.length > 0 && (
+                <ul className="mt-2.5 list-disc space-y-1 pl-4 text-caption leading-[1.45] text-foreground">
+                  {ex.key_facts.map((k, i) => (
+                    <li key={i} title={`Verbatim in filing: “${k.quote}”`}>{k.fact}</li>
+                  ))}
+                </ul>
+              )}
+              {ex.jargon.length > 0 && (
+                <dl className="mt-2.5 space-y-1 border-t border-row-rule pt-2 text-caption">
+                  {ex.jargon.map(j => (
+                    <div key={j.term} className="flex flex-wrap gap-x-1.5">
+                      <dt className="font-semibold text-foreground">{j.term}:</dt>
+                      <dd className="text-muted-foreground">{j.meaning}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+          )
+        })()}
       </div>
     </div>
   )

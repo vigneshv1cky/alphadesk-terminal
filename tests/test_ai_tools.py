@@ -147,3 +147,104 @@ def test_ai_routes_refuse_when_key_unset_and_keys_reports_status(client, monkeyp
     assert keys_body["ai_enabled"] is False
     assert client.post("/api/news/explain", json={"article_id": "x"}).status_code == 503
     assert client.post("/api/earnings/filed/NVDA/extract").status_code == 503
+    assert client.post("/api/filings/explain", json={"url": "https://www.sec.gov/Archives/edgar/data/1/a.htm"}).status_code == 503
+    assert client.post("/api/symbol/NVDA/why-moving").status_code == 503
+
+
+def test_filing_explain_rejects_non_sec_url_verifies_quotes_and_caches(store, monkeypatch):
+    import pytest
+    from alphadesk.ingest import edgar, filing_explain
+
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    assert filing_explain.is_sec_url("https://www.sec.gov/Archives/edgar/data/1/a.htm")
+    assert not filing_explain.is_sec_url("https://evil.example.com/a.htm")
+    with pytest.raises(ValueError):
+        filing_explain.explain_filing("https://evil.example.com/a.htm", owner="u1")
+
+    monkeypatch.setattr(edgar, "fetch_filing_with_exhibits", lambda url, max_chars=24000: (
+        "Form 424B5: The Company may offer and sell shares of common stock having an aggregate offering price "
+        "of up to $75,000,000 from time to time through an at-the-market equity program."
+    ))
+    calls = []
+    def fake_chat(msgs, **kw):
+        calls.append(1)
+        return {
+            "plain_english": "The company is setting up an at-the-market share sale for up to $75M.",
+            "category": "dilution_offering",
+            "dilution": {
+                "present": True,
+                "summary": "Up to $75M of new common stock sold directly into the market.",
+                "quote": "aggregate offering price of up to $75,000,000 from time to time",
+            },
+            "key_facts": [
+                {"fact": "Up to $75M ATM common stock sale", "quote": "aggregate offering price of up to $75,000,000"},
+                {"fact": "Invented reverse split", "quote": "1-for-20 reverse stock split effective Monday"},
+            ],
+            "jargon": [
+                {"term": "424B5", "meaning": "Prospectus supplement used to sell shares under a shelf."},
+                {"term": "EBITDA", "meaning": "Not in text -> dropped."},
+            ],
+        }
+    monkeypatch.setattr(ai_client, "chat_json", fake_chat)
+
+    res = filing_explain.explain_filing(
+        "https://www.sec.gov/Archives/edgar/data/1/424b5.htm",
+        form="424B5", company="Acme Corp", accession="0001-26-000099", owner="u1",
+    )
+    assert res["cached"] is False and res["dilution"]["present"] is True
+    assert [f["fact"] for f in res["key_facts"]] == ["Up to $75M ATM common stock sale"]
+    assert [j["term"] for j in res["jargon"]] == ["424B5"]
+    assert len(calls) == 1
+
+    again = filing_explain.explain_filing(
+        "https://www.sec.gov/Archives/edgar/data/1/424b5.htm",
+        form="424B5", company="Acme Corp", accession="0001-26-000099", owner="u1",
+    )
+    assert again["cached"] is True and len(calls) == 1
+
+
+def test_why_moving_fast_path_empty_and_verifies_source_citations(store, monkeypatch):
+    from datetime import datetime, timezone
+    from alphadesk.ingest import edgar, mover_brief
+
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    uid = store.ensure_local_user()
+    monkeypatch.setattr(edgar, "recent_filings", lambda sym, limit=10: [])
+    calls = []
+    monkeypatch.setattr(ai_client, "chat_json", lambda msgs, **kw: calls.append(1) or {})
+
+    # Empty fast-path: zero news + zero filings -> zero AI calls.
+    empty = mover_brief.why_moving("QUIET", uid)
+    assert empty["has_catalyst"] is False and empty["bullets"] == [] and len(calls) == 0
+
+    # With a real stored headline + recent 8-K: verifies citations and caches.
+    now_iso = datetime.now(timezone.utc).isoformat()
+    store.save_articles([{
+        "id": "m-1", "title": "Acme wins $200M defense contract",
+        "summary": "Five-year award announced this morning.",
+        "source": "Reuters", "url": "https://example.com/m1",
+        "published_at": now_iso, "tickers": ["ACME"],
+    }], owner=uid)
+    monkeypatch.setattr(edgar, "recent_filings", lambda sym, limit=10: [
+        {"accession": "0001-26-000055", "form": "8-K", "filing_date": now_iso[:10], "items": "1.01", "url": "https://www.sec.gov/1"},
+    ])
+    def fake_brief(msgs, **kw):
+        calls.append(1)
+        return {
+            "has_catalyst": True,
+            "summary": "Acme announced a $200M five-year defense contract and filed an Item 1.01 8-K.",
+            "bullets": [
+                {"text": "Won a $200M five-year defense contract.", "source_ids": ["N1", "F1", "FAKE99"]},
+                {"text": "Uncited claim dropped.", "source_ids": ["NONEXISTENT"]},
+            ],
+        }
+    monkeypatch.setattr(ai_client, "chat_json", fake_brief)
+
+    got = mover_brief.why_moving("ACME", uid)
+    assert got["has_catalyst"] is True and got["cached"] is False
+    assert len(got["bullets"]) == 1 and got["bullets"][0]["source_ids"] == ["N1", "F1"]
+    assert [s["id"] for s in got["sources"]] == ["N1", "F1"]
+    assert len(calls) == 1
+
+    again = mover_brief.why_moving("ACME", uid)
+    assert again["cached"] is True and len(calls) == 1

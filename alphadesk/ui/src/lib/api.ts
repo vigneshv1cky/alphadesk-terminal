@@ -615,6 +615,42 @@ export interface ExtractedRelease {
   note?: string | null
 }
 
+export interface FilingExplain {
+  accession: string
+  url: string
+  form: string
+  model: string
+  cached?: boolean
+  category: string
+  plain_english: string
+  dilution: { present: boolean; summary: string | null; quote: string | null }
+  key_facts: { fact: string; quote: string }[]
+  jargon: { term: string; meaning: string }[]
+}
+
+export interface MoverBriefSource {
+  id: string
+  kind: "news" | "filing"
+  label: string
+  title: string
+  url: string
+  at: string
+  article_id?: string
+  accession?: string
+}
+
+export interface MoverBrief {
+  symbol: string
+  has_catalyst: boolean
+  summary: string
+  bullets: { text: string; source_ids: string[] }[]
+  sources: MoverBriefSource[]
+  news_count: number
+  filing_count: number
+  model?: string
+  cached?: boolean
+}
+
 /** A 401 from any DATA route means the session ended (or never was) on a
  * gated instance — one event, and the shell swaps to the login screen. The
  * auth routes themselves are excluded: a wrong password is a form error,
@@ -1629,6 +1665,10 @@ export const api = {
   newsStory: (id: string) => get<NewsArticle>(`/api/news/story?id=${encodeURIComponent(id)}`),
   newsExplain: (articleId: string) =>
     post<NewsExplain>("/api/news/explain", { article_id: articleId }),
+  filingExplain: (body: { url: string; form?: string; company?: string; accession?: string }) =>
+    post<FilingExplain>("/api/filings/explain", body),
+  whyMoving: (symbol: string) =>
+    post<MoverBrief>(`/api/symbol/${encodeURIComponent(symbol)}/why-moving`, {}),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>
