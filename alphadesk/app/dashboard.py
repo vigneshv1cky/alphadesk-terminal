@@ -535,6 +535,27 @@ def api_news_story(article_id: str):
     return _story_for(article_id)
 
 
+@app.post("/api/news/explain")
+def api_news_explain(body: dict):
+    """On-demand plain-English explanation for one stored news article
+    (2026-12-13). Never automatic; cached per reader + article + model."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import news_explain
+    article_id = str((body or {}).get("article_id") or "").strip()[:400]
+    if not article_id:
+        raise HTTPException(422, "article_id is required")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    try:
+        return news_explain.explain_article(article_id, owner)
+    except LookupError:
+        raise HTTPException(404, "story not found") from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
 def _clean_screen(raw: dict | None) -> dict | None:
     if not isinstance(raw, dict):
         return None
@@ -1952,8 +1973,10 @@ def api_keys_list(request: Request):
             "problem": (row or {}).get("problem"),
             "every_minutes": round(float(getattr(cls, "WATCH_EVERY_S", 0)) / 60) or None,
         })
+    from alphadesk import ai_client
     from alphadesk.ledger import envkeys
-    return {"vault": vault.enabled(), "locked": envkeys.locked(), "keys": keys, "orphan_feeds": orphans, "news_sources": sources,
+    return {"vault": vault.enabled(), "locked": envkeys.locked(), "ai_enabled": ai_client.enabled(),
+            "keys": keys, "orphan_feeds": orphans, "news_sources": sources,
             "news_watching": len(news_watch.watched(user_id, (store.get_board(user_id) or {}).get("symbols") or [])),
             "news_keep_days": None if NEWS_KEEP_DAYS >= 36500 else NEWS_KEEP_DAYS, "news_poll_minutes": NEWS_REFRESH_MINUTES}
 
@@ -2820,6 +2843,25 @@ def api_earnings_filed(symbol: str, on: str = ""):
         raise HTTPException(400, "bad symbol")
     day = on.strip()[:10] if on else None
     return filed_figures.filed_quarter(sym, day or None)
+
+
+@app.post("/api/earnings/filed/{symbol}/extract")
+def api_earnings_filed_extract(symbol: str, on: str = ""):
+    """On-demand Exhibit 99.1 / 8-K & 6-K citation-verified earnings figure
+    extraction for same-day releases or foreign 6-K filers whose XBRL has not
+    landed yet (2026-12-13). Cached per accession + model."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import filed_figures
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    day = on.strip()[:10] if on else None
+    owner = request_user() or "shared"
+    try:
+        return filed_figures.extract_release_figures(sym, day or None, owner=owner)
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
 
 
 @app.get("/api/transcripts/{symbol}")

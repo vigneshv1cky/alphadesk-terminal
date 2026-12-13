@@ -1,0 +1,149 @@
+"""OpenCode Go / OpenAI-compatible AI tools (2026-12-13):
+- Plain English news explanation with verbatim jargon verification & cache
+- Press-release earnings announcement AI fallback with verbatim quote check
+- Exhibit 99.1 / 8-K & 6-K on-request figure extraction with verbatim check
+- Remote embeddings backend in semantic.py (zero local PyTorch)
+- Non-English web-search filter in webnews.py
+"""
+from alphadesk import ai_client, semantic
+from alphadesk.ingest import earnings_announcements as ea
+from alphadesk.ingest import filed_figures, news_explain
+from alphadesk.providers import webnews
+
+
+def test_extract_json_and_verbatim_quote_check():
+    assert ai_client.extract_json('```json\n{"a": 1}\n```') == {"a": 1}
+    assert ai_client.extract_json('Here is it: {"ok": true} done') == {"ok": True}
+    assert ai_client.extract_json("not json") is None
+    assert ai_client.quote_in_text("Q3 revenue rose 22% to $1.4B", "In Q3\nrevenue  rose 22% to $1.4B year over year.")
+    assert ai_client.quote_in_text("“non-GAAP”", 'Reported "non-GAAP" diluted EPS of $0.85.')
+    assert not ai_client.quote_in_text("invented number $9.9B", "Reported revenue of $1.4B.")
+
+
+def test_non_english_web_search_filter():
+    assert webnews.is_likely_english("NVIDIA reports record data center revenue in Q3")
+    assert not webnews.is_likely_english("英伟达公布第三季度财报营收创新高")
+    assert not webnews.is_likely_english("Aktie von Nvidia steigt nach den Quartalszahlen und übertrifft die Erwartungen der Unternehmen")
+    assert not webnews.is_likely_english("Les résultats de la société pour le trimestre avec des ventes en hausse sur la bourse")
+    assert not webnews.is_likely_english("Las acciones de la empresa suben por los resultados del trimestre con fuerte demanda")
+
+
+def test_explain_article_verifies_jargon_and_caches(store, monkeypatch):
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    uid = store.ensure_local_user()
+    store.save_articles([{
+        "id": "art-1", "title": "Acme files 424B5 prospectus for $50M ATM offering",
+        "summary": "Acme Corp announced an at-the-market equity offering under its shelf registration.",
+        "source": "Business Wire", "url": "https://example.com/1",
+        "published_at": "2026-12-13T14:00:00Z", "tickers": ["ACME", "SPY"],
+    }], owner=uid)
+
+    calls = []
+    def fake_chat_json(msgs, **kw):
+        calls.append(1)
+        return {
+            "plain_english": "Acme is selling up to $50M of new shares directly into the open market.",
+            "key_facts": ["Up to $50M share sale via 424B5 prospectus"],
+            "jargon": [
+                {"term": "424B5", "meaning": "An SEC filing used to sell new shares under an existing shelf registration."},
+                {"term": "EBITDA", "meaning": "Should be dropped because EBITDA is not in the article."},
+            ],
+            "primary_tickers": ["ACME", "FAKE"],
+        }
+    monkeypatch.setattr(ai_client, "chat_json", fake_chat_json)
+
+    first = news_explain.explain_article("art-1", uid)
+    assert first["cached"] is False
+    assert [j["term"] for j in first["jargon"]] == ["424B5"]
+    assert first["primary_tickers"] == ["ACME"]
+    assert len(calls) == 1
+
+    # Second call served straight from ai_cache with zero model calls.
+    second = news_explain.explain_article("art-1", uid)
+    assert second["cached"] is True and second["plain_english"] == first["plain_english"]
+    assert len(calls) == 1
+
+
+def test_earnings_announcement_ai_fallback_requires_verbatim_quote(store, monkeypatch):
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    monkeypatch.setattr(ai_client, "decide", lambda state, q, **kw: {"is_earnings_date": {"type": "noul", "noul": 0.92}})
+    monkeypatch.setattr(ai_client, "chat_json", lambda msgs, **kw: {
+        "is_earnings_announcement": True,
+        "report_date": "2026-12-18",
+        "session": "AMC",
+        "verbatim_quote": "Q4 financial results on December 18 after the closing bell",
+    })
+    good = ea.parse_announcement_ai(
+        "Acme sets date for Q4 financial results",
+        "Management will share Q4 financial results on December 18 after the closing bell.",
+        "2026-12-10T12:00:00Z", owner="u1",
+    )
+    assert good is not None and good["report_date"] == "2026-12-18" and good["session"] == "AMC"
+
+    # A hallucinated quote not present in the release is rejected.
+    bad = ea.parse_announcement_ai(
+        "Beta sets Q4 earnings call",
+        "Details to follow next week.",
+        "2026-12-10T12:00:00Z", owner="u1",
+    )
+    assert bad is None
+
+
+def test_exhibit99_extraction_drops_unverified_figures_and_caches(store, monkeypatch):
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    from alphadesk.ingest import edgar
+    monkeypatch.setattr(edgar, "recent_filings", lambda sym, forms=None, limit=20: [
+        {"accession": "0001-26-000010", "form": "8-K", "filing_date": "2026-12-13", "items": "2.02", "url": "https://sec.gov/ex.htm"},
+    ])
+    monkeypatch.setattr(edgar, "fetch_filing_with_exhibits", lambda url, max_chars=24000: (
+        "Exhibit 99.1: Third quarter revenue increased 18% to $2.15 billion compared to $1.82 billion a year ago. "
+        "The company expects Q4 revenue between $2.20 billion and $2.30 billion."
+    ))
+    calls = []
+    def fake_chat(msgs, **kw):
+        calls.append(1)
+        return {
+            "period_label": "Q3 FY2026",
+            "currency": "USD",
+            "items": [
+                {"label": "Revenue", "value": "$2.15 billion", "prior": "$1.82 billion",
+                 "quote": "Third quarter revenue increased 18% to $2.15 billion"},
+                {"label": "Invented EPS", "value": "$9.99", "prior": None,
+                 "quote": "Diluted EPS was $9.99 per share"},
+            ],
+            "guidance": [
+                {"label": "Q4 Revenue", "value": "$2.20B - $2.30B",
+                 "quote": "expects Q4 revenue between $2.20 billion and $2.30 billion"},
+            ],
+        }
+    monkeypatch.setattr(ai_client, "chat_json", fake_chat)
+
+    got = filed_figures.extract_release_figures("TEST", "2026-12-13", owner="u1")
+    assert got["found"] is True and got["cached"] is False
+    assert [i["label"] for i in got["items"]] == ["Revenue"]
+    assert [g["label"] for g in got["guidance"]] == ["Q4 Revenue"]
+    assert len(calls) == 1
+
+    again = filed_figures.extract_release_figures("TEST", "2026-12-13", owner="u1")
+    assert again["cached"] is True and len(calls) == 1
+
+
+def test_remote_embeddings_backend_works_without_local_torch(monkeypatch):
+    monkeypatch.setenv("ALPHADESK_SEMANTIC_SEARCH", "on")
+    monkeypatch.setenv("ALPHADESK_EMBED_BACKEND", "remote")
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    monkeypatch.setenv("ALPHADESK_AI_EMBED_MODEL", "qwen3-embedding-8b")
+    assert semantic.backend() == "remote"
+    assert semantic.active_model_id() == "remote:qwen3-embedding-8b"
+    assert semantic.ready() is True
+    monkeypatch.setattr(ai_client, "embed", lambda texts, **kw: [[1.0, 0.0, 0.0, 0.0] for _ in texts])
+    vecs = semantic.encode(["headline one", "headline two"])
+    assert vecs is not None and len(vecs) == 2 and len(vecs[0]) == 4
+
+
+def test_ai_routes_refuse_when_key_unset_and_keys_reports_status(client, monkeypatch):
+    monkeypatch.delenv("ALPHADESK_AI_API_KEY", raising=False)
+    keys_body = client.get("/api/keys").json()
+    assert keys_body["ai_enabled"] is False
+    assert client.post("/api/news/explain", json={"article_id": "x"}).status_code == 503
+    assert client.post("/api/earnings/filed/NVDA/extract").status_code == 503

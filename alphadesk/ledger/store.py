@@ -634,6 +634,20 @@ CREATE TABLE IF NOT EXISTS user_chart_state (
     PRIMARY KEY (user_id, key)
 );
 
+-- AI cache (2026-12-13): on-demand Plain English news explanations,
+-- citation-verified Exhibit 99.1 extractions, and press-release earnings
+-- fallbacks, keyed by owner + kind + ref_key + model so reopening a story
+-- or filing makes no second AI request.
+CREATE TABLE IF NOT EXISTS ai_cache (
+    owner      TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    ref_key    TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    payload    TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (owner, kind, ref_key, model)
+);
+
 """
 
 
@@ -2738,6 +2752,33 @@ def news_vectors_since(owner: str, model: str, since_iso: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def get_ai_cache(owner: str, kind: str, ref_key: str, model: str) -> dict | None:
+    """Cached JSON payload for an on-demand AI result, or None."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT payload FROM ai_cache WHERE owner=? AND kind=? AND ref_key=? AND model=?",
+            (owner, kind, ref_key, model)).fetchone()
+    if not row:
+        return None
+    try:
+        data = json.loads(row["payload"])
+        return data if isinstance(data, dict) else None
+    except ValueError:
+        return None
+
+
+def set_ai_cache(owner: str, kind: str, ref_key: str, model: str, payload: dict) -> None:
+    """Store a JSON payload for an on-demand AI result."""
+    now = datetime.now(timezone.utc).isoformat()
+    raw = json.dumps(payload, separators=(",", ":"))
+    with _lock, _connect() as conn:
+        conn.execute(
+            "INSERT INTO ai_cache (owner, kind, ref_key, model, payload, created_at) VALUES (?,?,?,?,?,?)"
+            " ON CONFLICT (owner, kind, ref_key, model) DO UPDATE SET payload=excluded.payload,"
+            " created_at=excluded.created_at",
+            (owner, kind, ref_key, model, raw, now))
+
+
 def articles_by_ids(owner: str, ids: list[str]) -> list[dict]:
     """`owner`'s stories by id, in recent_articles' shape, newest first."""
     if not ids:
@@ -2823,7 +2864,7 @@ _ACCOUNT_TABLES_BY_USER = ("user_sign_ins", "user_api_keys", "user_views", "user
                            "oauth_grants", "user_chart_state", "warm_paths", "agent_calls")
 _ACCOUNT_TABLES_BY_OWNER = ("news_articles", "news_tickers", "vendor_cache", "news_vectors", "earnings_announcements", "release_habits",
                             "press_release_checks", "earnings_forecasts", "reader_dollar_pools", "session_days", "movers_days", "options_flow_sessions",
-                            "option_chain_days")
+                            "option_chain_days", "ai_cache")
 
 
 def user_layouts(user_id: str) -> dict[str, dict]:

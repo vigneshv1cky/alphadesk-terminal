@@ -421,6 +421,34 @@ def _search_news(query: str) -> list[dict]:
     return [r for r in results if isinstance(r, dict)]
 
 
+_NON_LATIN = re.compile(r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u097f\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+_NON_EN_WORDS = frozenset({
+    "der", "die", "das", "und", "für", "mit", "von", "auf", "nach", "über", "aktie", "unternehmen",
+    "les", "des", "une", "pour", "dans", "avec", "sur", "par", "est", "sont", "bourse", "résultats",
+    "los", "las", "una", "para", "por", "con", "del", "sobre", "acciones", "empresa", "trimestre",
+    "uma", "com", "para", "pelo", "ações", "receita", "lucro",
+    "della", "degli", "delle", "nella", "azioni", "ricavi",
+})
+
+
+def is_likely_english(title: str, summary: str = "") -> bool:
+    """FILTER NON-ENGLISH WEB-SEARCH NOISE (2026-12-13): DuckDuckGo's news
+    endpoint occasionally returns Chinese, Russian, German, French or Spanish
+    articles even with `l=us-en`. Drop stories carrying non-Latin scripts or
+    clearly non-English function words. Pure, zero external calls."""
+    text = f"{title} {summary[:200]}".strip()
+    if not text:
+        return False
+    if _NON_LATIN.search(text):
+        return False
+    words = re.findall(r"[a-zA-Z\u00c0-\u017f]{2,}", text.lower())
+    if len(words) >= 4:
+        hits = sum(1 for w in words if w in _NON_EN_WORDS)
+        if hits >= 2 and hits / len(words) >= 0.18:
+            return False
+    return True
+
+
 def search_articles(results: list[dict], floor: float, limit: int, symbol: str) -> list[Article]:
     """Search results as stories about `symbol`, newest first. Pure. Whether
     a headline really names the company is judged where every symbol ask is
@@ -432,11 +460,14 @@ def search_articles(results: list[dict], floor: float, limit: int, symbol: str) 
         except (TypeError, ValueError):
             continue
         title, url = _plain(str(r.get("title") or "")), str(r.get("url") or "").strip()
+        summary = _plain(str(r.get("excerpt") or ""))[:4000]
         if at < floor or not title or not url.startswith("http"):
+            continue
+        if not is_likely_english(title, summary):
             continue
         out.append(Article(id="websearch-" + hashlib.sha1(url.encode()).hexdigest()[:16], title=title, url=url,
                            published_at=_iso(at), symbols=[symbol],
-                           summary=_plain(str(r.get("excerpt") or ""))[:4000],
+                           summary=summary,
                            source=str(r.get("source") or "web search")))
     out.sort(key=lambda a: a.published_at, reverse=True)
     return out[:limit]

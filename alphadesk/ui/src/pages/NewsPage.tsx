@@ -16,6 +16,7 @@ import { Btn, Empty, fieldCls, Widget, btnCls } from "@/components/terminal"
 import { newsTime } from "@/lib/newsClock"
 import { useWindowedRows } from "@/lib/windowedRows"
 import { useReturnScroll } from "@/lib/scrollReturn"
+import { groupSimilarStories } from "@/lib/newsDedupe"
 import { matchesStory, taggedWith, tickersIn } from "@/lib/newsMatch"
 import { useQuery } from "@tanstack/react-query"
 
@@ -255,9 +256,14 @@ export default function NewsPage() {
   // measured on the owner's board — an estimate only, corrected per row as
   // each one is seen. A change of filter is a different list, so the
   // measurements are thrown away with it.
+  // Group near-duplicate wire headlines within 12 hours under the newest
+  // story, keeping strict newest-first order and an expandable "+N similar"
+  // list so no story is lost (2026-12-13).
+  const groups = useMemo(() => groupSimilarStories(shown), [shown])
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
   const filterResetKey = `${needle}|${taggedOnly}|${onBoard}|${source}|${feed}|${kind}|${search?.q ?? ""}`
   const win = useWindowedRows({
-    count: shown.length,
+    count: groups.length,
     estimate: 104,
     resetKey: filterResetKey,
   })
@@ -268,12 +274,12 @@ export default function NewsPage() {
   // the list has been scrolled near it — which is the whole point of
   // rendering only a window.
   useEffect(() => {
-    if (arrived.current || !openId || !shown.length) return
-    const i = shown.findIndex(a => a.article_id === openId)
+    if (arrived.current || !openId || !groups.length) return
+    const i = groups.findIndex(g => g.lead.article_id === openId || g.similar.some(s => s.article_id === openId))
     if (i < 0) return
     arrived.current = true
     win.scrollToIndex(i)
-  }, [openId, shown, win])
+  }, [openId, groups, win])
 
   // Stories about the board's stocks stand out with a bar at their edge. They
   // used to carry a red "New" mark as well when published since the last visit
@@ -465,9 +471,10 @@ export default function NewsPage() {
           // back to the top was silently undone by it — measured going to 0
           // and coming back to 59,355px.
           <ul style={{ paddingTop: win.padTop, paddingBottom: win.padBottom, overflowAnchor: "none" }}>
-            {shown.slice(win.start, win.end).map((a, i) => {
+            {groups.slice(win.start, win.end).map(({ lead: a, similar }, i) => {
               const index = win.start + i
               const on = a.article_id === openId
+              const groupOpen = !!expandedGroups[a.article_id]
               return (
                 <li key={a.article_id} ref={win.measure(index)}
                     className={`row-rule ${on ? "bg-row-selected" : "hover:bg-foreground/5"} ${
@@ -515,6 +522,36 @@ export default function NewsPage() {
                       </span>
                     )}
                   </button>
+                  {similar.length > 0 && (
+                    <div className="px-3 pb-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedGroups(cur => ({ ...cur, [a.article_id]: !cur[a.article_id] }))}
+                        className="text-label font-medium text-muted-foreground hover:text-foreground hover:underline"
+                      >
+                        {groupOpen ? `Hide ${similar.length} similar` : `+${similar.length} similar`}
+                      </button>
+                      {groupOpen && (
+                        <ul className="mt-1.5 space-y-1 border-l-2 border-row-rule pl-2.5">
+                          {similar.map(s => (
+                            <li key={s.article_id}>
+                              <button
+                                type="button"
+                                onClick={() => openStory(s.article_id)}
+                                className={`block w-full rounded-xs px-1.5 py-1 text-left text-caption hover:bg-foreground/5 ${
+                                  s.article_id === openId ? "bg-row-selected font-semibold text-foreground" : "text-muted-foreground"
+                                }`}
+                              >
+                                <span className="mr-1.5 font-medium text-accent-700">{s.source}</span>
+                                <span className="mr-1.5">{newsTime(s.published_at)}</span>
+                                <span className="text-foreground">{s.title}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
                 </li>
               )
             })}

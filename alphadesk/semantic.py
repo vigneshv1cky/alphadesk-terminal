@@ -111,13 +111,38 @@ def _server_busy() -> bool:
     return bool(_in_flight or _searches_waiting)
 
 
-def enabled() -> bool:
-    """On unless switched off — or the optional packages (`pip install
-    "alphadesk[search]"`) are not installed, which reads as off, quietly."""
+def backend() -> str:
+    """REMOTE EMBEDDINGS (2026-12-13): when ALPHADESK_AI_API_KEY is configured
+    and ALPHADESK_EMBED_BACKEND is auto/remote, embed via OpenCode Go's
+    embeddings endpoint (qwen3-embedding-8b) instead of loading the 2.5 GB
+    local PyTorch model. Returns 'remote', 'local', or 'off'."""
     if os.environ.get("ALPHADESK_SEMANTIC_SEARCH", "on").lower() in ("off", "0", "false", "no"):
-        return False
+        return "off"
+    mode = (os.environ.get("ALPHADESK_EMBED_BACKEND") or "auto").strip().lower()
+    if mode in ("off", "0", "false", "no"):
+        return "off"
+    from alphadesk import ai_client
+    if mode == "remote":
+        return "remote" if ai_client.enabled() else "off"
+    if mode == "auto" and ai_client.embed_enabled():
+        return "remote"
     import importlib.util
-    return importlib.util.find_spec("sentence_transformers") is not None
+    return "local" if importlib.util.find_spec("sentence_transformers") is not None else "off"
+
+
+def active_model_id() -> str:
+    """The vector store's model key, separating remote 8B vectors from local
+    0.6B vectors so switching backends never mixes incompatible dimensions."""
+    if backend() == "remote":
+        from alphadesk import ai_client
+        return f"remote:{ai_client.embed_model()}"
+    return MODEL_ID
+
+
+def enabled() -> bool:
+    """On unless switched off — or neither a remote AI key nor local
+    `sentence_transformers` is available."""
+    return backend() != "off"
 
 
 def model() -> Any:
@@ -149,7 +174,7 @@ def model() -> Any:
 
 
 def ready() -> bool:
-    return _model is not None
+    return True if backend() == "remote" else _model is not None
 
 
 def story_text(title: str | None, summary: str | None = None) -> str:
@@ -172,14 +197,16 @@ def unpack(text: str):
 
 def encode(texts: list[str]):
     """Normalised vectors for `texts`, CHUNK at a time — THE ONE PATH every
-    background caller goes through. It waits while any request is in flight
-    and releases the lock between chunks, so a search never queues behind
-    more than one chunk and the model never competes with the web server
-    (see _in_flight above). None when the model cannot load.
-
-    Anything encoding in the background calls THIS, not the model directly:
-    the classifier's first version called the model itself, and its batch of
-    eight fund names (about five seconds) ignored both fences."""
+    background caller goes through. Uses remote embeddings when configured
+    (zero local PyTorch RAM); otherwise waits for an idle server and encodes
+    on the local CPU model."""
+    if backend() == "remote":
+        from alphadesk import ai_client
+        try:
+            return ai_client.embed(texts)
+        except Exception as exc:
+            log.warning("remote embeddings failed: %s", exc)
+            return None
     m = model()
     if m is None:
         return None
@@ -195,12 +222,13 @@ def encode(texts: list[str]):
 
 
 def embed_stories(texts: list[str]) -> list[str] | None:
-    if model() is None:
+    if backend() == "off" or (backend() == "local" and model() is None):
         return None
+    mid = active_model_id()
     out: list[str | None] = [None] * len(texts)
     todo, keys = [], []
     for i, t in enumerate(texts):
-        k = hashlib.sha1(t.encode("utf-8", "ignore")).hexdigest()
+        k = hashlib.sha1(f"{mid}:{t}".encode("utf-8", "ignore")).hexdigest()
         keys.append(k)
         if k in _memo:
             out[i] = _memo[k]
@@ -237,6 +265,14 @@ def embed_query(query: str):
 
 
 def _embed_query_uncached(query: str):
+    if backend() == "remote":
+        from alphadesk import ai_client
+        try:
+            vecs = ai_client.embed([QUERY_INSTRUCTION + query])
+            return vecs[0] if vecs else None
+        except Exception as exc:
+            log.warning("remote query embedding failed: %s", exc)
+            return None
     m = model()
     if m is None:
         return None
@@ -255,14 +291,15 @@ def embed_pending(limit: int = 256) -> int:
     """Embed up to `limit` stored stories that have no vector yet. Returns
     how many were stored."""
     from alphadesk.ledger import store
-    if model() is None:
+    if backend() == "off" or (backend() == "local" and model() is None):
         return 0
-    rows = store.unembedded_articles(MODEL_ID, limit)
+    mid = active_model_id()
+    rows = store.unembedded_articles(mid, limit)
     rows = [r for r in rows if story_text(r.get("title"), r.get("summary"))]
     if not rows:
         return 0
     vecs = embed_stories([story_text(r.get("title"), r.get("summary")) for r in rows]) or []
-    store.save_news_vectors(MODEL_ID, [(r["owner"], r["article_id"], v) for r, v in zip(rows, vecs)])
+    store.save_news_vectors(mid, [(r["owner"], r["article_id"], v) for r, v in zip(rows, vecs)])
     return len(vecs)
 
 
@@ -304,20 +341,21 @@ def _owner_index(owner: str) -> dict:
     """The owner's vectors, loaded once and topped up since the last read."""
     import numpy as np
     from alphadesk.ledger import store
+    mid = active_model_id()
     with _index_lock:
         ix = _index.get(owner)
-    # Rebuilt from the store every INDEX_REBUILD_S, so stories pruned since
-    # (7 days, a removed key) leave the index too.
-    if not ix or time.time() - ix.get("built", 0) > INDEX_REBUILD_S:
-        ix = {"since": "", "ids": [], "pub": [], "mat": np.zeros((0, 0), dtype=np.float32), "built": time.time()}
-    new = store.news_vectors_since(owner, MODEL_ID, ix["since"])
+    # Rebuilt from the store every INDEX_REBUILD_S, or whenever the active
+    # embedding model changes (local 0.6B vs. remote 8B).
+    if not ix or ix.get("model") != mid or time.time() - ix.get("built", 0) > INDEX_REBUILD_S:
+        ix = {"model": mid, "since": "", "ids": [], "pub": [], "mat": np.zeros((0, 0), dtype=np.float32), "built": time.time()}
+    new = store.news_vectors_since(owner, mid, ix["since"])
     if new:
         known = set(ix["ids"])
         fresh = [r for r in new if r["article_id"] not in known]
         if fresh:
             add = np.vstack([unpack(r["vec"]) for r in fresh])
             mat = add if ix["mat"].size == 0 else np.vstack([ix["mat"], add])
-            ix = {"since": new[-1]["embedded_at"], "ids": ix["ids"] + [r["article_id"] for r in fresh],
+            ix = {"model": mid, "since": new[-1]["embedded_at"], "ids": ix["ids"] + [r["article_id"] for r in fresh],
                   "pub": ix["pub"] + [r["published_at"] or "" for r in fresh], "mat": mat, "built": ix["built"]}
         else:
             ix = {**ix, "since": new[-1]["embedded_at"]}

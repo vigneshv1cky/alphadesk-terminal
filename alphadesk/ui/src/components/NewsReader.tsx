@@ -1,11 +1,12 @@
-import { ArrowLeft } from "lucide-react"
-import { useQuery } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { ArrowLeft, Sparkles } from "lucide-react"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { useEarningsFind, useUserKeys } from "@/lib/queries"
 import { reportBehindStory, reportedLine } from "@/lib/storyReport"
 import { HeadlineTickers } from "@/components/HeadlineTickers"
-import { on, type NewsArticle } from "@/lib/api"
+import { api, on, type NewsArticle, type NewsExplain } from "@/lib/api"
 import { vendorLabel, viaFeeds } from "@/lib/vendors"
-import { Empty } from "@/components/terminal"
+import { Btn, Empty } from "@/components/terminal"
 
 /** The article reader — one implementation for every news surface.
  *
@@ -44,6 +45,21 @@ export function NewsReader({ article: listed, onBack }: {
   onBack?: () => void
 }) {
   const { data: userKeys } = useUserKeys()
+  const aiOn = Boolean(userKeys?.ai_enabled)
+  const [explained, setExplained] = useState<Record<string, NewsExplain>>({})
+  const [showPlain, setShowPlain] = useState(true)
+  const explain = useMutation({
+    mutationFn: (id: string) => api.newsExplain(id),
+    onSuccess: res => {
+      setExplained(cur => ({ ...cur, [res.article_id]: res }))
+      setShowPlain(true)
+    },
+  })
+  useEffect(() => {
+    explain.reset()
+    setShowPlain(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listed?.article_id])
   const pageReaderOn = Boolean(userKeys?.news_sources?.some(s => s.provider === "pagereader" && s.on))
   // A story stored before its feed was asked for the text (2026-09-15) is
   // fetched once with it when it opens; the server stores what it gets.
@@ -119,9 +135,61 @@ export function NewsReader({ article: listed, onBack }: {
             <span className="text-accent-700">{subject}</span> · {reported}
           </div>
         )}
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <HeadlineTickers symbols={article.tickers} />
+          {aiOn && (
+            <div className="ml-auto flex items-center gap-1.5">
+              {explained[article.article_id] ? (
+                <Btn size="sm" onClick={() => setShowPlain(v => !v)}>
+                  {showPlain ? "Hide plain English" : "Plain English"}
+                </Btn>
+              ) : (
+                <Btn size="sm" variant="strong" disabled={explain.isPending}
+                     onClick={() => explain.mutate(article.article_id)}>
+                  <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
+                  {explain.isPending ? "Explaining" : "Plain English"}
+                </Btn>
+              )}
+            </div>
+          )}
         </div>
+        {explain.isError && (
+          <p className="mt-2 text-caption text-loss">
+            Could not simplify this story right now — {String((explain.error as Error)?.message ?? explain.error)}
+          </p>
+        )}
+        {explained[article.article_id] && showPlain && (() => {
+          const ex = explained[article.article_id]
+          return (
+            <div className="mt-3 rounded-md border border-card-border bg-panel px-3 py-2.5 text-body">
+              <div className="mb-1.5 flex items-baseline justify-between gap-2 text-label text-muted-foreground">
+                <span className="font-semibold text-foreground">Plain English</span>
+                <span>AI explanation · verify against the original below</span>
+              </div>
+              <p className="leading-[1.55] text-foreground">{ex.plain_english}</p>
+              {ex.key_facts.length > 0 && (
+                <ul className="mt-2 list-disc space-y-0.5 pl-4 text-caption leading-[1.45] text-foreground">
+                  {ex.key_facts.map((f, i) => <li key={i}>{f}</li>)}
+                </ul>
+              )}
+              {ex.jargon.length > 0 && (
+                <dl className="mt-2 space-y-1 border-t border-row-rule pt-2 text-caption">
+                  {ex.jargon.map(j => (
+                    <div key={j.term} className="flex flex-wrap gap-x-1.5">
+                      <dt className="font-semibold text-foreground">{j.term}:</dt>
+                      <dd className="text-muted-foreground">{j.meaning}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {ex.primary_tickers.length > 0 && (article.tickers?.length ?? 0) > ex.primary_tickers.length && (
+                <p className="mt-2 text-label text-muted-foreground">
+                  Main subject: <span className="font-semibold text-foreground">{ex.primary_tickers.join(", ")}</span> (other tagged tickers are passing mentions)
+                </p>
+              )}
+            </div>
+          )
+        })()}
         {/* No article image, by decision (2026-09-02): the reader is text.
             The feed's image_url stays ingested and on the API for anyone who
             wants it; this surface just doesn't render it. */}
