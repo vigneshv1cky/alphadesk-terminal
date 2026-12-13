@@ -2779,6 +2779,29 @@ def set_ai_cache(owner: str, kind: str, ref_key: str, model: str, payload: dict)
             (owner, kind, ref_key, model, raw, now))
 
 
+def latest_ai_cache_by_symbol(owner: str, kind: str, model: str, limit: int = 300) -> dict[str, dict]:
+    """Newest cached AI payload per symbol prefix (`SYM:...`) for `owner` and
+    `kind` — one SQL read so Radar never fires N+1 queries."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT ref_key, payload, created_at FROM ai_cache"
+            " WHERE owner=? AND kind=? AND model=?"
+            " ORDER BY created_at DESC LIMIT ?",
+            (owner, kind, model, limit)).fetchall()
+    out: dict[str, dict] = {}
+    for r in rows:
+        sym = str(r["ref_key"] or "").split(":", 1)[0].upper()
+        if not sym or sym in out:
+            continue
+        try:
+            data = json.loads(r["payload"])
+            if isinstance(data, dict):
+                out[sym] = {**data, "cached_at": r["created_at"]}
+        except ValueError:
+            continue
+    return out
+
+
 def articles_by_ids(owner: str, ids: list[str]) -> list[dict]:
     """`owner`'s stories by id, in recent_articles' shape, newest first."""
     if not ids:

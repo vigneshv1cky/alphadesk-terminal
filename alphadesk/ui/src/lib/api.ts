@@ -1479,6 +1479,46 @@ export interface DocumentQAAnswer {
   model: string
 }
 
+export interface RadarRow {
+  symbol: string
+  name?: string | null
+  category: "stocks" | "etfs" | "crypto" | "currencies" | "commodities"
+  kind: "halt" | "gainer" | "loser"
+  halted: boolean
+  halt_code?: string | null
+  halt_reason?: string | null
+  halt_time?: string | null
+  resume_time?: string | null
+  price?: number | null
+  change_pct?: number | null
+  liquidity?: number | null
+  volatility?: number | null
+  latest_news?: {
+    article_id: string
+    title: string
+    source: string
+    url: string
+    published_at: string
+  } | null
+  latest_filing?: {
+    form: string
+    filed_at: string
+    url: string
+    accession: string
+    items: string[]
+    item_label?: string | null
+  } | null
+  brief?: MoverBrief | null
+}
+
+export interface RadarSnapshot {
+  updated_at: string
+  halts_available: boolean
+  categories: string[]
+  counts: { total: number; halts: number; gainers: number; losers: number }
+  rows: RadarRow[]
+}
+
 export interface OwnershipInfo {
   symbol: string
   breakdown?: Record<string, unknown>
@@ -1712,6 +1752,7 @@ export const api = {
     post<TranscriptTakeaways>(`/api/transcripts/${encodeURIComponent(symbol)}/takeaways`, { id }),
   askDocument: (body: DocumentQAPayload) =>
     post<DocumentQAAnswer>("/api/ai/ask-document", body),
+  radar: (top = 12) => get<RadarSnapshot>(`/api/radar?top=${top}`),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>
