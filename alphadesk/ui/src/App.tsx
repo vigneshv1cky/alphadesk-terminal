@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
-import { Menu, Monitor, Moon, Sun } from "lucide-react"
+import { Menu, Monitor, Moon, Search, Sun } from "lucide-react"
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
 import { api } from "@/lib/api"
 import { useTheme } from "@/lib/theme"
 import { useNarrowViewport } from "@/lib/viewport"
+import { CommandPalette } from "@/components/CommandPalette"
 import { LandingPage } from "@/components/LandingPage"
 import { OPEN_MENU_EVENT, Sidebar } from "@/components/Sidebar"
 import { SymbolStrip } from "@/components/SymbolStrip"
@@ -245,6 +246,16 @@ function Shell({ userEmail }: { userEmail?: string | null }) {
           {/* No "Live data" mark or news-age readout (2026-09-18, the owner's
               call before going live): the terminal is always live, and the
               news list dates its own stories. */}
+          <button
+            type="button"
+            title="Find a page or a symbol"
+            onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))}
+            className={btnCls({ size: "lg" }, "gap-1.5 max-lg:hidden")}
+          >
+            <Search className="h-[13px] w-[13px]" aria-hidden="true" />
+            Find
+            <kbd className="rounded-xs border border-border px-1 text-label font-medium">⌘K</kbd>
+          </button>
           {/* The theme switch, shaped like the strip's AI pill rather than a
               shouting caps chip: an icon that says the state, a quiet label. */}
           <button
@@ -281,6 +292,7 @@ function Shell({ userEmail }: { userEmail?: string | null }) {
           )}
         </div>
       </header>
+      <CommandPalette />
       {/* On a phone the symbol strip keeps its band under the bar: a static
           chip row that scopes the board. Everywhere else it is in the bar. */}
       {phone && <SymbolStrip />}
