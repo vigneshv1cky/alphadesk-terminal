@@ -86,9 +86,17 @@ STATS_DAYS = 20
 SESSION_STATS_SLACK = 15
 STOCK_MIN_PRICE = 5.0
 STOCK_MIN_TURNOVER = 1_000_000
+# STOCKS OPEN ON A LOWER FLOOR THAN FUNDS AND COINS (2026-12-12, the owner's
+# call). With the paid data plan gone the stock lists are Alpaca's screener's
+# own short ones (the top fifty gainers and losers), and $5 and $1M turnover
+# left six gainers and three losers on a quiet evening. Measured the same
+# evening on the same screener: $2 and $250K left 14 and 4, $1 and $100K left
+# 19 and 7, no floor 27 and 26 down to $0.008. Funds and coins keep the
+# shared floor, and a floor set on the tile still wins.
+STOCKS_DEFAULT_FLOOR = (2.0, 250_000)
 
 DEFAULT_FLOORS: dict[str, tuple[float, float]] = {
-    "stocks": (STOCK_MIN_PRICE, STOCK_MIN_TURNOVER), "etfs": (STOCK_MIN_PRICE, STOCK_MIN_TURNOVER),
+    "stocks": STOCKS_DEFAULT_FLOOR, "etfs": (STOCK_MIN_PRICE, STOCK_MIN_TURNOVER),
     "crypto": (0.0, STOCK_MIN_TURNOVER), "options": (0.0, 0.0), "indices": (0.0, 0.0),
     "bonds": (0.0, 0.0), "currencies": (0.0, 0.0),
     # A fixed list of large funds: no floor would remove one, and a reader
