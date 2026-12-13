@@ -14,17 +14,20 @@ FROM python:3.12-slim
 WORKDIR /app
 
 COPY requirements.txt .
-# torch's CPU-only build first: the default wheel carries ~2 GB of CUDA
-# libraries a Cloud Run CPU never uses.
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
- && pip install --no-cache-dir -r requirements.txt
-
-# The embedding model for search by meaning (alphadesk/semantic.py), baked
-# into the image at build time (~1.2 GB) so a starting instance fetches
-# nothing; at run time the Hugging Face hub is not contacted at all.
-ENV HF_HOME=/app/hf
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('Qwen/Qwen3-Embedding-0.6B', device='cpu')"
-ENV HF_HUB_OFFLINE=1 \
+# SLIM IMAGE BY DEFAULT (2026-12-13): semantic search now uses remote
+# embeddings (Qwen3 Embedding 8B via ALPHADESK_AI_API_KEY) when configured,
+# so bundling CPU PyTorch (~700 MB), transformers (~300 MB) and the 1.2 GB
+# local Qwen3-Embedding-0.6B weights is opt-in via:
+#   docker build --build-arg LOCAL_EMBEDDINGS=1 .
+ARG LOCAL_EMBEDDINGS=0
+RUN pip install --no-cache-dir -r requirements.txt \
+ && if [ "$LOCAL_EMBEDDINGS" = "1" ]; then \
+      pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+      && pip install --no-cache-dir "sentence-transformers>=3" "transformers>=4.51" \
+      && HF_HOME=/app/hf python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('Qwen/Qwen3-Embedding-0.6B', device='cpu')"; \
+    fi
+ENV HF_HOME=/app/hf \
+    HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1
 
 COPY alphadesk/ alphadesk/

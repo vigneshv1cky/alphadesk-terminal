@@ -20,8 +20,6 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      # torch's CPU build first: the default wheel carries ~2 GB of CUDA.
-      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev]"
       - run: python -m ruff check alphadesk
       - run: python -m pytest -q
