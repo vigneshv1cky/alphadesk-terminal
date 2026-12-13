@@ -60,11 +60,19 @@ def test_stocks_from_the_vendor_with_floors_and_statistics(vendors):
     out = movers.category_movers("stocks")
     tabs = {t["id"]: t["rows"] for t in out["tabs"]}
     assert out["source"] == "alpaca" and out["change_label"] == "1D"
-    assert [r["symbol"] for r in tabs["most_active"]] == ["KHC"]         # TRUG under $5
-    assert [r["symbol"] for r in tabs["gainers"]] == ["ACVA"]            # THIN under $1M turnover
+    assert [r["symbol"] for r in tabs["most_active"]] == ["KHC"]         # TRUG ($0.65) under the price floor
+    assert [r["symbol"] for r in tabs["gainers"]] == ["ACVA"]            # THIN ($180K) under the turnover floor
     khc = tabs["most_active"][0]
     assert khc["liquidity"] and khc["volatility"] is not None and khc["turnover"] == pytest.approx(24.6 * 123_719_348)
-    assert out["note"] == "≥ $5 · ≥ $1M turnover"
+    assert out["note"] == "≥ $2 · ≥ $250K turnover"
+
+
+def test_stocks_open_on_a_lower_floor_than_funds_and_coins():
+    # 2026-12-12: the screener's lists are short without the paid plan, so the
+    # stock tile opens on $2 and $250K; funds and coins keep the shared floor.
+    assert movers.DEFAULT_FLOORS["stocks"] == (2.0, 250_000)
+    assert movers.DEFAULT_FLOORS["etfs"] == (movers.STOCK_MIN_PRICE, movers.STOCK_MIN_TURNOVER) == (5.0, 1_000_000)
+    assert movers.DEFAULT_FLOORS["crypto"] == (0.0, movers.STOCK_MIN_TURNOVER)
 
 
 def test_the_reader_can_move_the_floors(vendors):
