@@ -1459,6 +1459,26 @@ export interface TranscriptTakeaways {
   qa_highlights: { item: string; quote: string }[]
 }
 
+export interface DocumentQAPayload {
+  kind: "news" | "filing" | "transcript"
+  question: string
+  article_id?: string
+  url?: string
+  symbol?: string
+  id?: string
+  form?: string
+  company?: string
+  history?: { q: string; a: string }[]
+}
+
+export interface DocumentQAAnswer {
+  kind: string
+  question: string
+  answer: string
+  quotes: string[]
+  model: string
+}
+
 export interface OwnershipInfo {
   symbol: string
   breakdown?: Record<string, unknown>
@@ -1690,6 +1710,8 @@ export const api = {
     post<MoverBrief>(`/api/symbol/${encodeURIComponent(symbol)}/why-moving`, {}),
   transcriptTakeaways: (symbol: string, id: string) =>
     post<TranscriptTakeaways>(`/api/transcripts/${encodeURIComponent(symbol)}/takeaways`, { id }),
+  askDocument: (body: DocumentQAPayload) =>
+    post<DocumentQAAnswer>("/api/ai/ask-document", body),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>

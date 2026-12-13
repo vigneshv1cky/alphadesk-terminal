@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { useEarningsFind, useUserKeys } from "@/lib/queries"
 import { reportBehindStory, reportedLine } from "@/lib/storyReport"
 import { HeadlineTickers } from "@/components/HeadlineTickers"
+import { DocumentQA } from "@/components/DocumentQA"
 import { api, on, type NewsArticle, type NewsExplain } from "@/lib/api"
 import { vendorLabel, viaFeeds } from "@/lib/vendors"
 import { Btn, Empty } from "@/components/terminal"
@@ -238,6 +239,13 @@ export function NewsReader({ article: listed, onBack }: {
                 : `Read the full story on ${article.source || "the source"} ↗`}
           </a>
         </div>
+        <DocumentQA
+          docKey={`news:${article.article_id}`}
+          payload={{ kind: "news", article_id: article.article_id }}
+          placeholder="Ask a follow-up about this story"
+          suggestions={["What are the exact numbers?", "Any risks or caveats?"]}
+          className="mt-3"
+        />
       </div>
     </div>
   )

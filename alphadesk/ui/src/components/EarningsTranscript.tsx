@@ -6,6 +6,7 @@ import { ExternalLink, Sparkles } from "lucide-react"
 import { api, type TranscriptTakeaways } from "@/lib/api"
 import { useTranscript, useTranscripts, useUserKeys } from "@/lib/queries"
 import { Btn, Empty, fieldCls, Widget } from "@/components/terminal"
+import { DocumentQA } from "@/components/DocumentQA"
 
 /** What the company said about a quarter, as a document.
  *
@@ -163,6 +164,15 @@ export function EarningsTranscriptPanel({ symbol, span = 6, scroll }: { symbol: 
               </p>
             )}
             {activeNote && renderTakeaways(activeNote)}
+            {release?.id && (
+              <DocumentQA
+                docKey={`transcript:${symbol}:${release.id}`}
+                payload={{ kind: "transcript", symbol, id: release.id }}
+                placeholder="Ask a follow-up about this earnings release"
+                suggestions={["What changed in guidance?", "What drove revenue and margins?"]}
+                className="mt-3"
+              />
+            )}
           </div>
         )
         : rows.length === 0 ? <Empty>no earnings calls on record for {symbol}</Empty>
@@ -193,6 +203,16 @@ export function EarningsTranscriptPanel({ symbol, span = 6, scroll }: { symbol: 
             </p>
           )}
           {activeNote && <div className="border-b border-row-rule px-3 pb-3">{renderTakeaways(activeNote)}</div>}
+          {id && (
+            <div className="border-b border-row-rule px-3 py-2.5">
+              <DocumentQA
+                docKey={`transcript:${symbol}:${id}`}
+                payload={{ kind: "transcript", symbol, id }}
+                placeholder="Ask a follow-up about this transcript"
+                suggestions={["What changed in guidance?", "What risks did management mention?"]}
+              />
+            </div>
+          )}
           {/* GUIDANCE, IN THE COMPANY'S OWN SENTENCES (2026-09-29). Above the
               document because that is what a reader opens it for, and INSIDE
               it because a quote and its source belong together — every one of
