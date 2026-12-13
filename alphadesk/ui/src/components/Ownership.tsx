@@ -160,7 +160,7 @@ export function InsiderTradesPanel({ symbol, span = 12, scroll = 420, limit = 40
           <THead>
             <TH className="w-[92px]" title="The day the trade took place">Traded</TH>
             <TH title="The officer, director or 10% owner who traded, with their role">Insider</TH>
-            <TH className="w-[72px]" title="Whether the insider acquired or disposed of the shares, as the Form 4 codes it">Side</TH>
+            <TH className="w-[108px]" title="Whether the insider acquired or disposed of the shares, and whether Form 4 marks it as a pre-scheduled Rule 10b5-1 plan, discretionary open-market trade, or compensation">Side</TH>
             <TH align="right" className="w-[92px]" title="Shares in the trade">Shares</TH>
             <TH align="right" className="w-[84px]" title="Price per share as reported">Price</TH>
             <TH align="right" className="w-[92px]" title="Shares times the price">Value</TH>
@@ -169,6 +169,19 @@ export function InsiderTradesPanel({ symbol, span = 12, scroll = 420, limit = 40
           <tbody>
             {rows.map((t, i) => {
               const buy = t.acquisition_or_disposition === "acquired"
+              const planTag = t.plan_10b5_1
+                ? { label: "10b5-1", cls: "text-muted-foreground", tip: t.footnote
+                    ? `Pre-scheduled Rule 10b5-1 automatic plan (${t.plan_basis === "sec_checkbox" ? "SEC Form 4 checkbox" : t.plan_basis === "ai_footnote" ? "from footnote via AI" : "Form 4 footnote"}): ${t.footnote}`
+                    : "Pre-scheduled Rule 10b5-1 automatic trading plan (SEC Form 4 checkbox)" }
+                : t.plan_basis === "discretionary"
+                  ? { label: "open mkt", cls: buy ? "text-gain" : "text-loss", tip: t.footnote
+                      ? `Discretionary open-market trade (no 10b5-1 plan noted): ${t.footnote}`
+                      : "Discretionary open-market trade (no 10b5-1 plan noted on Form 4)" }
+                  : t.plan_basis === "compensation"
+                    ? { label: "comp/tax", cls: "text-muted-foreground", tip: t.footnote
+                        ? `${t.transaction_type}: ${t.footnote}`
+                        : t.transaction_type }
+                    : null
               return (
                 <tr key={`${t.filing_url}:${i}`}>
                   <TD mono className="text-muted-foreground">{t.transaction_date}</TD>
@@ -176,7 +189,12 @@ export function InsiderTradesPanel({ symbol, span = 12, scroll = 420, limit = 40
                     <span className="font-medium">{t.owner_name}</span>
                     {t.owner_title ? <span className="text-muted-foreground"> · {t.owner_title}</span> : null}
                   </TD>
-                  <TD className={`text-label font-bold capitalize ${buy ? "text-gain" : "text-loss"}`}>{buy ? "bought" : "sold"}</TD>
+                  <TD title={planTag?.tip}>
+                    <span className={`text-label font-bold capitalize ${buy ? "text-gain" : "text-loss"}`}>{buy ? "bought" : "sold"}</span>
+                    {planTag && (
+                      <span className={`ml-1.5 text-label font-medium ${planTag.cls}`}>· {planTag.label}</span>
+                    )}
+                  </TD>
                   <TD align="right" mono>{compact(t.securities_transacted)}</TD>
                   <TD align="right" mono className="text-muted-foreground">{t.transaction_price == null ? dash : t.transaction_price.toFixed(2)}</TD>
                   <TD align="right" mono className="text-muted-foreground">{t.transaction_value == null ? dash : `$${compact(t.transaction_value)}`}</TD>

@@ -2924,6 +2924,28 @@ def api_transcripts_list(symbol: str):
     return transcripts.list_transcripts(sym)
 
 
+@app.post("/api/transcripts/{symbol}/takeaways")
+def api_transcript_takeaways(symbol: str, body: dict):
+    """On-demand citation-verified takeaways from an earnings call transcript
+    or SEC results release (2026-12-13). Cached per reader + document + model."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import transcript_takeaways
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    doc_id = str((body or {}).get("id") or "").strip()[:400]
+    if not sym or not doc_id:
+        raise HTTPException(422, "symbol and id are required")
+    owner = request_user() or "shared"
+    try:
+        return transcript_takeaways.extract_takeaways(sym, doc_id, owner=owner)
+    except LookupError:
+        raise HTTPException(404, "transcript or release not found") from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
 @app.get("/api/transcripts/{symbol}/{id}")
 def api_transcript(symbol: str, id: str):
     """One earnings document with its full text."""

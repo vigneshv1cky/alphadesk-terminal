@@ -248,3 +248,111 @@ def test_why_moving_fast_path_empty_and_verifies_source_citations(store, monkeyp
 
     again = mover_brief.why_moving("ACME", uid)
     assert again["cached"] is True and len(calls) == 1
+
+
+def test_transcript_takeaways_verifies_quotes_and_caches(store, monkeypatch):
+    from alphadesk.desk import transcripts
+    from alphadesk.ingest import transcript_takeaways
+
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    doc_text = (
+        "CEO: Q3 revenue grew 25% year over year to $4.2 billion driven by cloud demand. "
+        "CFO: We expect Q4 revenue between $4.4 billion and $4.6 billion. "
+        "Supply chain constraints remain a modest near-term headwind. "
+        "Analyst: How is gross margin trending? CFO: Gross margin expanded 180 bps to 62.4%."
+    )
+    monkeypatch.setattr(transcripts, "get_transcript", lambda sym, doc_id: {
+        "symbol": sym, "id": doc_id, "title": "Q3 2026 Call", "date": "2026-12-10",
+        "url": "https://sec.gov/call", "text": doc_text,
+    })
+    calls = []
+    def fake_chat(msgs, **kw):
+        calls.append(1)
+        return {
+            "plain_english": "Revenue rose 25% to $4.2 billion on cloud demand, with Q4 guided to $4.4B-$4.6B.",
+            "guidance": [
+                {"item": "Q4 revenue guided to $4.4B-$4.6B", "quote": "We expect Q4 revenue between $4.4 billion and $4.6 billion."},
+                {"item": "Invented FY27 guidance", "quote": "We expect $25 billion in fiscal 2027."},
+            ],
+            "drivers": [{"item": "Cloud demand lifted revenue 25% to $4.2B", "quote": "Q3 revenue grew 25% year over year to $4.2 billion driven by cloud demand."}],
+            "risks": [{"item": "Near-term supply chain constraints", "quote": "Supply chain constraints remain a modest near-term headwind."}],
+            "qa_highlights": [{"item": "Gross margin expanded 180 bps to 62.4%", "quote": "Gross margin expanded 180 bps to 62.4%."}],
+        }
+    monkeypatch.setattr(ai_client, "chat_json", fake_chat)
+
+    res = transcript_takeaways.extract_takeaways("ACME", "doc-1", owner="u1")
+    assert res["cached"] is False
+    assert [g["item"] for g in res["guidance"]] == ["Q4 revenue guided to $4.4B-$4.6B"]
+    assert len(res["drivers"]) == 1 and len(res["risks"]) == 1 and len(res["qa_highlights"]) == 1
+    assert len(calls) == 1
+
+    again = transcript_takeaways.extract_takeaways("ACME", "doc-1", owner="u1")
+    assert again["cached"] is True and len(calls) == 1
+
+
+def test_form4_tags_10b5_1_checkbox_footnote_ai_and_discretionary(store, monkeypatch):
+    from alphadesk.ingest import insider
+
+    xml_checkbox = b"""<?xml version="1.0"?>
+    <ownershipDocument>
+      <issuer><issuerName>Acme</issuerName><issuerTradingSymbol>ACME</issuerTradingSymbol></issuer>
+      <reportingOwner><reportingOwnerId><rptOwnerName>Jane Doe</rptOwnerName></reportingOwnerId>
+        <reportingOwnerRelationship><isOfficer>1</isOfficer><officerTitle>CEO</officerTitle></reportingOwnerRelationship>
+      </reportingOwner>
+      <aff10b5One>1</aff10b5One>
+      <nonDerivativeTable>
+        <nonDerivativeTransaction>
+          <securityTitle><value>Common Stock</value></securityTitle>
+          <transactionDate><value>2026-12-10</value></transactionDate>
+          <transactionCoding><transactionCode>S</transactionCode></transactionCoding>
+          <transactionAmounts>
+            <transactionShares><value>10000</value></transactionShares>
+            <transactionPricePerShare><value>50.00</value></transactionPricePerShare>
+            <transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>
+          </transactionAmounts>
+        </nonDerivativeTransaction>
+      </nonDerivativeTable>
+    </ownershipDocument>"""
+    r1 = insider._parse_form4(xml_checkbox, "2026-12-11", "https://sec.gov/1")
+    assert r1[0]["plan_10b5_1"] is True and r1[0]["plan_basis"] == "sec_checkbox"
+
+    # Ambiguous footnote mentioning an automatic written plan without saying '10b5-1' -> Jev 1.14 decision model
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    monkeypatch.setattr(ai_client, "decide", lambda state, q, **kw: {"is_10b5_1": {"type": "noul", "noul": 0.91}})
+    xml_ai = b"""<?xml version="1.0"?>
+    <ownershipDocument>
+      <issuer><issuerName>Acme</issuerName><issuerTradingSymbol>ACME</issuerTradingSymbol></issuer>
+      <reportingOwner><reportingOwnerId><rptOwnerName>John Roe</rptOwnerName></reportingOwnerId>
+        <reportingOwnerRelationship><isDirector>1</isDirector></reportingOwnerRelationship>
+      </reportingOwner>
+      <aff10b5One>0</aff10b5One>
+      <nonDerivativeTable>
+        <nonDerivativeTransaction>
+          <securityTitle><value>Common Stock</value></securityTitle>
+          <transactionDate><value>2026-12-10</value></transactionDate>
+          <transactionCoding><transactionCode>S</transactionCode></transactionCoding>
+          <transactionAmounts>
+            <transactionShares><value>5000</value><footnoteId id="F1"/></transactionShares>
+            <transactionPricePerShare><value>48.00</value></transactionPricePerShare>
+            <transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>
+          </transactionAmounts>
+        </nonDerivativeTransaction>
+        <nonDerivativeTransaction>
+          <securityTitle><value>Common Stock</value></securityTitle>
+          <transactionDate><value>2026-12-10</value></transactionDate>
+          <transactionCoding><transactionCode>P</transactionCode></transactionCoding>
+          <transactionAmounts>
+            <transactionShares><value>2000</value></transactionShares>
+            <transactionPricePerShare><value>47.50</value></transactionPricePerShare>
+            <transactionAcquiredDisposedCode><value>A</value></transactionAcquiredDisposedCode>
+          </transactionAmounts>
+        </nonDerivativeTransaction>
+      </nonDerivativeTable>
+      <footnotes>
+        <footnote id="F1">Shares sold automatically under a pre-arranged written trading plan adopted on May 1, 2026.</footnote>
+      </footnotes>
+    </ownershipDocument>"""
+    r2 = insider._parse_form4(xml_ai, "2026-12-11", "https://sec.gov/2")
+    assert r2[0]["plan_10b5_1"] is True and r2[0]["plan_basis"] == "ai_footnote"
+    assert "pre-arranged written trading plan" in (r2[0]["footnote"] or "")
+    assert r2[1]["plan_10b5_1"] is False and r2[1]["plan_basis"] == "discretionary"

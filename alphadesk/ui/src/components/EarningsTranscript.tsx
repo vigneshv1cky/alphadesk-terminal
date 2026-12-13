@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react"
+import { useMutation } from "@tanstack/react-query"
 import { QueryFailure } from "@/components/KeyPrompt"
 import { Link } from "react-router-dom"
-import { ExternalLink } from "lucide-react"
-import { useTranscript, useTranscripts } from "@/lib/queries"
-import { Empty, fieldCls, Widget } from "@/components/terminal"
+import { ExternalLink, Sparkles } from "lucide-react"
+import { api, type TranscriptTakeaways } from "@/lib/api"
+import { useTranscript, useTranscripts, useUserKeys } from "@/lib/queries"
+import { Btn, Empty, fieldCls, Widget } from "@/components/terminal"
 
 /** What the company said about a quarter, as a document.
  *
@@ -22,12 +24,23 @@ import { Empty, fieldCls, Widget } from "@/components/terminal"
  * the company's words rather than a summary of them. */
 export function EarningsTranscriptPanel({ symbol, span = 6, scroll }: { symbol: string; span?: number; scroll?: number | string }) {
   const list = useTranscripts(symbol)
+  const { data: userKeys } = useUserKeys()
+  const aiOn = Boolean(userKeys?.ai_enabled)
   const rows = useMemo(() => list.data?.transcripts ?? [], [list.data])
   const [picked, setPicked] = useState<string | null>(null)
+  const [notes, setNotes] = useState<Record<string, TranscriptTakeaways>>({})
   // Newest document opens by itself; a pick sticks until the symbol changes.
   useEffect(() => { setPicked(null) }, [symbol])
   const id = picked ?? rows[0]?.id ?? null
   const doc = useTranscript(symbol, id)
+  const take = useMutation({
+    mutationFn: (docId: string) => api.transcriptTakeaways(symbol, docId),
+    onSuccess: (res, docId) => setNotes(cur => ({ ...cur, [`${symbol}:${docId}`]: res })),
+  })
+  useEffect(() => {
+    take.reset()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, id])
   const kind = list.data?.kind
   // THE LIST CAN HOLD BOTH KINDS (2026-09-28): a results release from EDGAR
   // and a recorded call the reader's news feed published are different
@@ -47,6 +60,32 @@ export function EarningsTranscriptPanel({ symbol, span = 6, scroll }: { symbol: 
     : unkeyed ? "no transcript source keyed"
     : [base, calls].filter(Boolean).join(" · ")
   const release = unkeyed ? rows[0] : undefined
+  const activeKey = id ? `${symbol}:${id}` : ""
+  const activeNote = activeKey ? notes[activeKey] : undefined
+  const renderTakeaways = (t: TranscriptTakeaways) => (
+    <div className="mt-3 rounded-md border border-card-border bg-panel p-3 text-body">
+      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-label text-muted-foreground">
+        <span className="font-semibold text-foreground">Key takeaways</span>
+        <span>AI summary · hover any bullet for its verbatim quote</span>
+      </div>
+      <p className="leading-[1.55] text-foreground">{t.plain_english}</p>
+      {([
+        ["Guidance", t.guidance],
+        ["Drivers", t.drivers],
+        ["Risks & headwinds", t.risks],
+        ["Q&A highlights", t.qa_highlights],
+      ] as [string, { item: string; quote: string }[]][]).map(([heading, items]) => items.length > 0 ? (
+        <div key={heading} className="mt-2.5 border-t border-row-rule pt-2">
+          <div className="mb-1 text-label font-semibold text-muted-foreground">{heading}</div>
+          <ul className="list-disc space-y-1 pl-4 text-caption leading-[1.45] text-foreground">
+            {items.map((row, idx) => (
+              <li key={idx} title={`Verbatim in document: “${row.quote}”`}>{row.item}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null)}
+    </div>
+  )
 
   const paragraphs = useMemo(() => {
     const t = doc.data?.text ?? ""
@@ -102,14 +141,28 @@ export function EarningsTranscriptPanel({ symbol, span = 6, scroll }: { symbol: 
               key is refused (measured 2026-09-14).
             </p>
             {release?.url && (
-              <p className="mt-3">
-                Until then, the company's own results release is on EDGAR:{" "}
-                <a href={release.url} target="_blank" rel="noopener noreferrer"
-                   className="inline-flex items-center gap-1 text-accent-700 hover:underline">
-                  {release.title}{release.date ? ` · ${release.date}` : ""} <ExternalLink className="h-[11px] w-[11px]" />
-                </a>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span>
+                  Until then, the company&apos;s own results release is on EDGAR:{" "}
+                  <a href={release.url} target="_blank" rel="noopener noreferrer"
+                     className="inline-flex items-center gap-1 text-accent-700 hover:underline">
+                    {release.title}{release.date ? ` · ${release.date}` : ""} <ExternalLink className="h-[11px] w-[11px]" />
+                  </a>
+                </span>
+                {aiOn && release.id && (
+                  <Btn size="sm" variant="strong" disabled={take.isPending} onClick={() => take.mutate(release.id)}>
+                    <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
+                    {take.isPending ? "Reading release" : "Key takeaways"}
+                  </Btn>
+                )}
+              </div>
+            )}
+            {take.isError && (
+              <p className="mt-2 text-caption text-loss">
+                Could not summarize this release — {String((take.error as Error)?.message ?? take.error)}
               </p>
             )}
+            {activeNote && renderTakeaways(activeNote)}
           </div>
         )
         : rows.length === 0 ? <Empty>no earnings calls on record for {symbol}</Empty>
@@ -125,7 +178,21 @@ export function EarningsTranscriptPanel({ symbol, span = 6, scroll }: { symbol: 
                 open the source <ExternalLink className="h-[11px] w-[11px]" />
               </a>
             )}
+            {aiOn && id && (
+              <div className="ml-auto">
+                <Btn size="sm" variant="strong" disabled={take.isPending} onClick={() => take.mutate(id)}>
+                  <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
+                  {take.isPending ? "Reading document" : activeNote ? "Refresh takeaways" : "Key takeaways"}
+                </Btn>
+              </div>
+            )}
           </div>
+          {take.isError && (
+            <p className="px-3 pt-2 text-caption text-loss">
+              Could not summarize this document — {String((take.error as Error)?.message ?? take.error)}
+            </p>
+          )}
+          {activeNote && <div className="border-b border-row-rule px-3 pb-3">{renderTakeaways(activeNote)}</div>}
           {/* GUIDANCE, IN THE COMPANY'S OWN SENTENCES (2026-09-29). Above the
               document because that is what a reader opens it for, and INSIDE
               it because a quote and its source belong together — every one of

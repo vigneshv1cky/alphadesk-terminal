@@ -23,7 +23,9 @@ Ownership comes from the user's vendor that carries it (ingest/ownership.py).
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import re
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -31,6 +33,52 @@ import xml.etree.ElementTree as ET
 from alphadesk.config import OWNERSHIP_TTL_S
 
 log = logging.getLogger("alphadesk.insider")
+
+_PLAN_10B5_1_RE = re.compile(r"\b10b5[- ]?1\b", re.I)
+_PLAN_HINT_RE = re.compile(r"\b(trading\s+plan|automatic|pre-?arranged|pre-?scheduled|rule\s+10b|written\s+plan|adopted\s+on)\b", re.I)
+
+
+def _classify_10b5_1(code: str, aff_10b5_1: bool, footnote: str) -> tuple[bool | None, str | None]:
+    """TAG 10B5-1 VS DISCRETIONARY TRADES (2026-12-13):
+    1. Non-open-market codes (A/F/M/G/C/X) are compensation/tax mechanics.
+    2. For open-market purchases/sales (P/S), check the SEC's official
+       <aff10b5One> checkbox first, then an explicit '10b5-1' mention in the
+       referenced Form 4 footnotes.
+    3. For ambiguous footnotes that mention a trading plan or pre-scheduled
+       instruction without naming '10b5-1', ask OpenCode Go's Jev 1.14
+       decision model (cached by footnote hash) when an AI key is configured."""
+    if code not in ("P", "S"):
+        return False, "compensation"
+    if aff_10b5_1:
+        return True, "sec_checkbox"
+    if footnote and _PLAN_10B5_1_RE.search(footnote):
+        return True, "footnote"
+    if footnote and _PLAN_HINT_RE.search(footnote):
+        from alphadesk import ai_client
+        if ai_client.enabled():
+            from alphadesk.ledger import store
+            ref = hashlib.sha1(footnote[:2000].encode("utf-8", "ignore")).hexdigest()[:20]
+            model = ai_client.decision_model()
+            cached = store.get_ai_cache("shared", "form4_10b5_1", ref, model)
+            if cached is not None:
+                is_plan = bool(cached.get("is_10b5_1"))
+                return is_plan, ("ai_footnote" if is_plan else "discretionary")
+            try:
+                dec = ai_client.decide(
+                    footnote[:2000],
+                    {"is_10b5_1": {
+                        "type": "noul",
+                        "instructions": "Does this SEC Form 4 footnote state that the stock trade was executed under a pre-scheduled automatic trading plan (such as a Rule 10b5-1 plan)?",
+                    }},
+                )
+                score = ((dec or {}).get("is_10b5_1") or {}).get("noul")
+                if isinstance(score, (int, float)):
+                    is_plan = score >= 0.65
+                    store.set_ai_cache("shared", "form4_10b5_1", ref, model, {"is_10b5_1": is_plan, "score": score})
+                    return is_plan, ("ai_footnote" if is_plan else "discretionary")
+            except Exception as exc:
+                log.debug("form4 10b5-1 decision skipped: %s", exc)
+    return False, "discretionary"
 
 _cache_lock = threading.Lock()
 _insider_cache: dict[str, tuple[float, list[dict] | None]] = {}
@@ -76,6 +124,13 @@ def _parse_form4(raw: bytes, filing_date: str, url: str) -> list[dict]:
     is_off = _text(rel, "isOfficer") in ("1", "true")
     is_ten = _text(rel, "isTenPercentOwner") in ("1", "true")
     title = _text(rel, "officerTitle")
+    aff_10b5_1 = _text(root, "aff10b5One").lower() in ("1", "true")
+    footnotes: dict[str, str] = {}
+    for fn in root.findall("footnotes/footnote"):
+        fid = (fn.attrib.get("id") or "").strip()
+        ftxt = " ".join("".join(fn.itertext()).split())
+        if fid and ftxt:
+            footnotes[fid] = ftxt
 
     out = []
     for tx in root.findall("nonDerivativeTable/nonDerivativeTransaction"):
@@ -83,6 +138,15 @@ def _parse_form4(raw: bytes, filing_date: str, url: str) -> list[dict]:
         shares = _num(tx, "transactionAmounts/transactionShares/value")
         price = _num(tx, "transactionAmounts/transactionPricePerShare/value")
         acq_disp = _text(tx, "transactionAmounts/transactionAcquiredDisposedCode/value")
+        tx_fn_ids = [el.attrib.get("id", "").strip() for el in tx.findall(".//footnoteId") if el.attrib.get("id")]
+        seen_fn: set[str] = set()
+        tx_notes = []
+        for fid in tx_fn_ids:
+            if fid not in seen_fn and fid in footnotes:
+                seen_fn.add(fid)
+                tx_notes.append(footnotes[fid])
+        note_text = " ".join(tx_notes)[:600]
+        plan_10b5_1, plan_basis = _classify_10b5_1(code, aff_10b5_1, note_text)
         out.append({
             "symbol": symbol,
             "company_name": issuer,
@@ -106,6 +170,9 @@ def _parse_form4(raw: bytes, filing_date: str, url: str) -> list[dict]:
             "transaction_value": round(shares * price, 2) if (shares and price) else None,
             "securities_owned_after": _num(
                 tx, "postTransactionAmounts/sharesOwnedFollowingTransaction/value"),
+            "plan_10b5_1": plan_10b5_1,
+            "plan_basis": plan_basis,
+            "footnote": note_text or None,
             "filing_url": url,
         })
     return out
