@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom"
 import { X } from "lucide-react"
 import { ComposedBoard } from "@/components/ComposedBoard"
 import { HeadlineTickers } from "@/components/HeadlineTickers"
+import { NewsFeedStatus } from "@/components/NewsFeedStatus"
 import { NewsReader } from "@/components/NewsReader"
 import { on, api, type NewsArticle } from "@/lib/api"
 import { useBoardSymbols } from "@/lib/boardSymbols"
@@ -436,6 +437,7 @@ export default function NewsPage() {
             : taggedOnly && needle ? `no story in the list is tagged ${tickersIn(needle).join(", ")}; Enter searches all stored news`
             : needle || onBoard || source || feed ? "nothing matches these filters" : "no news in the window"}</Empty>
         )}
+        {!err && data && shown.length === 0 && articles.length === 0 && !(search && !search.rows) && <NewsFeedStatus />}
         {!err && shown.length > 0 && (
           // ONLY THE ROWS ON SCREEN (#81). Every story used to be a real row:
           // at 800 stories that was 7,394 nodes and 676ms of blocked main

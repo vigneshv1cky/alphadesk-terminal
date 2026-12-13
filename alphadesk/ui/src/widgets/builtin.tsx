@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { QueryFailure } from "@/components/KeyPrompt"
 import { HeadlineTickers } from "@/components/HeadlineTickers"
+import { NewsFeedStatus } from "@/components/NewsFeedStatus"
 import { NewsReader } from "@/components/NewsReader"
 import { OlderNews } from "@/components/OlderNews"
 import { on, type NewsArticle, type SocialPost } from "@/lib/api"
@@ -210,6 +211,7 @@ export function NewsTape({ span = 6 }: {
       <div>
         <Empty>{kind === "posts" ? "no posts — switch the social source on from the Account page if it is off"
           : scoped ? `no ${active} news in the window` : "no news in the window"}</Empty>
+        {kind !== "posts" && news.data && news.data.articles.length === 0 && <NewsFeedStatus />}
         <OlderNews state={state} onLoad={() => void loadMore()} onReset={reset} loaded={older.length}
                    subject={scoped ? "stories about this company" : "stories"} />
       </div>
