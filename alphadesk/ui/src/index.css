@@ -679,6 +679,12 @@
   body.board-gesture, body.board-gesture * { user-select: none !important; }
 }
 
+/* LOCKED KEYS (2026-12-12): on an instance that sets its keys and sources in
+   the server's settings, the Account page offers no control that would change
+   one (the server refuses them anyway). Only the buttons that change a key or
+   a source are tagged; Check and Export keys stay. */
+.keys-locked [data-key-action] { display: none; }
+
 /* A selected table row is ROUNDED like every other selection (2026-09-11,
    the reader's call), and GREY like it (2026-09-18: the pale red read as
    off-theme). A row cannot carry a radius itself, so the tint is

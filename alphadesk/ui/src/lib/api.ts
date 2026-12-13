@@ -1493,6 +1493,9 @@ export const api = {
     del<{ ok: boolean }>(`/api/agent/access-tokens/${encodeURIComponent(id)}`),
   keys: () => get<{
     vault: boolean
+    /** True when this instance sets keys and sources in the server's settings
+     * and refuses every change here (2026-12-12). */
+    locked?: boolean
     keys: UserKeyRow[]
     /** Feeds with stories still in the store that you no longer have a key
      * for — they age out at `news_keep_days`. Named so a publisher in the

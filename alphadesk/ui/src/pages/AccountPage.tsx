@@ -268,17 +268,17 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                                 button IS the whole of switching one on. */}
                             {scraped ? (
                               row
-                                ? <button type="button" onClick={() => void remove("prices", v.name)} className={BTN_DANGER}>Switch off</button>
-                                : <button type="button" onClick={() => void enable(v.name)} className={BTN_PRIMARY}>Switch on</button>
+                                ? <button type="button" data-key-action="" onClick={() => void remove("prices", v.name)} className={BTN_DANGER}>Switch off</button>
+                                : <button type="button" data-key-action="" onClick={() => void enable(v.name)} className={BTN_PRIMARY}>Switch on</button>
                             ) : row ? (
                               <>
-                                <button type="button" onClick={() => open("prices", v.name)} className={BTN}>Replace</button>
-                                <button type="button" onClick={() => void remove("prices", v.name)} className={BTN_DANGER}>Remove</button>
+                                <button type="button" data-key-action="" onClick={() => open("prices", v.name)} className={BTN}>Replace</button>
+                                <button type="button" data-key-action="" onClick={() => void remove("prices", v.name)} className={BTN_DANGER}>Remove</button>
                               </>
                             ) : (
                               <>
                                 <a href={v.signup} target="_blank" rel="noopener noreferrer" className="mr-1 text-caption text-accent-700 underline underline-offset-2">Get a key</a>
-                                <button type="button" onClick={() => open("prices", v.name)} className={BTN_PRIMARY}>Connect</button>
+                                <button type="button" data-key-action="" onClick={() => open("prices", v.name)} className={BTN_PRIMARY}>Connect</button>
                               </>
                             )}
                           </span>
@@ -299,12 +299,12 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                 return (
                   <Row key={v.name} label={v.label} actions={scraped ? (
                     row
-                      ? <button type="button" onClick={() => void remove("prices", v.name)} className={BTN_DANGER}>Switch off</button>
-                      : <button type="button" onClick={() => void enable(v.name)} className={BTN_PRIMARY}>Switch on</button>
+                      ? <button type="button" data-key-action="" onClick={() => void remove("prices", v.name)} className={BTN_DANGER}>Switch off</button>
+                      : <button type="button" data-key-action="" onClick={() => void enable(v.name)} className={BTN_PRIMARY}>Switch on</button>
                   ) : row ? <>
-                    <button type="button" onClick={() => open("prices", v.name)} className={BTN}>Replace</button>
-                    <button type="button" onClick={() => void remove("prices", v.name)} className={BTN_DANGER}>Remove</button>
-                  </> : <button type="button" onClick={() => open("prices", v.name)} className={BTN_PRIMARY}>Connect</button>}>
+                    <button type="button" data-key-action="" onClick={() => open("prices", v.name)} className={BTN}>Replace</button>
+                    <button type="button" data-key-action="" onClick={() => void remove("prices", v.name)} className={BTN_DANGER}>Remove</button>
+                  </> : <button type="button" data-key-action="" onClick={() => open("prices", v.name)} className={BTN_PRIMARY}>Connect</button>}>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       {row && !scraped && <span className="num text-foreground">····{row.key_hint}</span>}
                       {scraped ? (row ? <Pill tone="warn">Scraped</Pill> : <Pill tone="muted">Off</Pill>)
@@ -365,9 +365,9 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                                 title="Read the site now and report what came back">
                           {checking === v.name ? "Checking…" : "Check"}
                         </button>
-                        <button type="button" onClick={() => void remove("prices", v.name)} className={BTN_DANGER}>Switch off</button>
+                        <button type="button" data-key-action="" onClick={() => void remove("prices", v.name)} className={BTN_DANGER}>Switch off</button>
                       </>
-                    : <button type="button" onClick={() => void enable(v.name)} className={BTN_PRIMARY}>Switch on</button>}>
+                    : <button type="button" data-key-action="" onClick={() => void enable(v.name)} className={BTN_PRIMARY}>Switch on</button>}>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       {row ? <Pill tone="warn">Scraped</Pill> : <Pill tone="muted">Off</Pill>}
                       {idle && <Pill tone="muted">Nothing to serve</Pill>}
@@ -439,7 +439,7 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
               subtitle="your window merges every feed you key, deduplicated by link"
               actions={blocked ? undefined : <>
                 {newsRows.length > 0 && <Pill tone="info">{stories.toLocaleString()} stories · 24h</Pill>}
-                <button type="button" onClick={() => open("news")} className={BTN_PRIMARY}>Add feed</button>
+                <button type="button" data-key-action="" onClick={() => open("news")} className={BTN_PRIMARY}>Add feed</button>
               </>}>
         {blocked ?? (
           <>
@@ -469,9 +469,9 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                     </TD>
                     <TD align="right">
                       <span className="inline-flex items-center justify-end gap-1.5">
-                        {canBorrowKey(row) && <button type="button" onClick={() => void useMarketKey()} className={BTN_PRIMARY}>Use market-data key</button>}
-                        <button type="button" onClick={() => open("news", row.provider)} className={BTN}>Replace</button>
-                        <button type="button" onClick={() => void remove("news", row.provider)} className={BTN_DANGER}>Remove</button>
+                        {canBorrowKey(row) && <button type="button" data-key-action="" onClick={() => void useMarketKey()} className={BTN_PRIMARY}>Use market-data key</button>}
+                        <button type="button" data-key-action="" onClick={() => open("news", row.provider)} className={BTN}>Replace</button>
+                        <button type="button" data-key-action="" onClick={() => void remove("news", row.provider)} className={BTN_DANGER}>Remove</button>
                       </span>
                     </TD>
                   </TR>
@@ -501,7 +501,7 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                         ? "no keyed feed — using your switched-on sources below"
                         : "none — add a feed key or switch on a source below"}
                     </TD>
-                    <TD align="right"><button type="button" onClick={() => open("news")} className={BTN_PRIMARY}>Add key</button></TD>
+                    <TD align="right"><button type="button" data-key-action="" onClick={() => open("news")} className={BTN_PRIMARY}>Add key</button></TD>
                   </TR>
                 )}
                 <TR>
@@ -513,8 +513,8 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                   </TD>
                   <TD align="right">
                     <span className="inline-flex items-center justify-end gap-1.5">
-                      <button type="button" onClick={() => open("transcripts")} className={transcript ? BTN : BTN_PRIMARY}>{transcript ? "Replace" : "Add key"}</button>
-                      {transcript && <button type="button" onClick={() => void remove("transcripts")} className={BTN_DANGER}>Remove</button>}
+                      <button type="button" data-key-action="" onClick={() => open("transcripts")} className={transcript ? BTN : BTN_PRIMARY}>{transcript ? "Replace" : "Add key"}</button>
+                      {transcript && <button type="button" data-key-action="" onClick={() => void remove("transcripts")} className={BTN_DANGER}>Remove</button>}
                     </span>
                   </TD>
                 </TR>
@@ -524,9 +524,9 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
           <div className="@[680px]:hidden">
             {newsRows.map(row => (
               <Row key={row.provider} label={vendorLabel(row.provider)} actions={<>
-                {canBorrowKey(row) && <button type="button" onClick={() => void useMarketKey()} className={BTN_PRIMARY}>Use market-data key</button>}
-                <button type="button" onClick={() => open("news", row.provider)} className={BTN}>Replace</button>
-                <button type="button" onClick={() => void remove("news", row.provider)} className={BTN_DANGER}>Remove</button>
+                {canBorrowKey(row) && <button type="button" data-key-action="" onClick={() => void useMarketKey()} className={BTN_PRIMARY}>Use market-data key</button>}
+                <button type="button" data-key-action="" onClick={() => open("news", row.provider)} className={BTN}>Replace</button>
+                <button type="button" data-key-action="" onClick={() => void remove("news", row.provider)} className={BTN_DANGER}>Remove</button>
               </>}>
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="num text-foreground">····{row.key_hint}</span>
@@ -539,8 +539,8 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
               </Row>
             ))}
             <Row label="Transcripts" actions={<>
-              <button type="button" onClick={() => open("transcripts")} className={transcript ? BTN : BTN_PRIMARY}>{transcript ? "Replace" : "Add key"}</button>
-              {transcript && <button type="button" onClick={() => void remove("transcripts")} className={BTN_DANGER}>Remove</button>}
+              <button type="button" data-key-action="" onClick={() => open("transcripts")} className={transcript ? BTN : BTN_PRIMARY}>{transcript ? "Replace" : "Add key"}</button>
+              {transcript && <button type="button" data-key-action="" onClick={() => void remove("transcripts")} className={BTN_DANGER}>Remove</button>}
             </>}>
               {transcript
                 ? `${vendorLabel(transcript.provider)} · ····${transcript.key_hint} · the recorded call`
@@ -574,9 +574,9 @@ function KeysPanel({ newsProviders, transcriptProviders }: {
                           {checking === s.provider ? "Checking" : "Check"}
                         </button>
                       )}
-                      <button type="button" onClick={() => void remove("news", s.provider)} className={BTN_DANGER}>Switch off</button>
+                      <button type="button" data-key-action="" onClick={() => void remove("news", s.provider)} className={BTN_DANGER}>Switch off</button>
                     </>
-                  : <button type="button" onClick={() => void enable(s.provider)} className={BTN_PRIMARY}>Switch on</button>}>
+                  : <button type="button" data-key-action="" onClick={() => void enable(s.provider)} className={BTN_PRIMARY}>Switch on</button>}>
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     {s.on ? <Pill tone="warn">Scraped</Pill> : <Pill tone="muted">Off</Pill>}
                     {s.on && s.feed && s.stories_24h != null && (
@@ -744,6 +744,11 @@ function SecurityPanel({ signIns, onSignOutEverywhere }: {
 export default function AccountPage() {
   const { data: me } = useAuthMe()
   const { data: sys } = useSystem()
+  const { data: keyData } = useUserKeys()
+  // LOCKED (2026-12-12, the owner: "lets stop changing the keys in live app"):
+  // the server refuses every change to a key or a source, and this page shows
+  // what is stored without offering to change it.
+  const locked = !!keyData?.locked
 
   const signOut = () =>
     void api.logout().finally(() => { window.location.href = "/" })
@@ -763,8 +768,17 @@ export default function AccountPage() {
   // last panel. Inside the grid, the board's 120px of trailing air sat under
   // it and left it floating. That air is the board's rule, not this page's.
   return (
-    <div className="flex min-h-full flex-col">
+    <div className={`flex min-h-full flex-col ${locked ? "keys-locked" : ""}`}>
     <div className="collage mx-auto w-full max-w-[1160px] !pb-4 !pl-4">
+      {locked && (
+        <section className="flex min-w-0 items-start gap-3 rounded-lg border border-card-border bg-card px-4 py-3 text-body leading-[1.5] text-muted-foreground shadow-card"
+                 style={{ gridColumn: "span 12 / span 12" }}>
+          <span>
+            <span className="font-medium text-foreground">Keys and sources are set in the server&apos;s settings on this instance.</span>{" "}
+            This page shows what is stored and cannot change it. To add, replace or remove one, change the setting and restart the service.
+          </span>
+        </section>
+      )}
       {open ? (
         // An open instance acts as its one local account: keys work the same.
         <p className="px-1 text-body leading-[1.5] text-muted-foreground" style={{ gridColumn: "span 12 / span 12" }}>

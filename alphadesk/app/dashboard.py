@@ -1952,7 +1952,8 @@ def api_keys_list(request: Request):
             "problem": (row or {}).get("problem"),
             "every_minutes": round(float(getattr(cls, "WATCH_EVERY_S", 0)) / 60) or None,
         })
-    return {"vault": vault.enabled(), "keys": keys, "orphan_feeds": orphans, "news_sources": sources,
+    from alphadesk.ledger import envkeys
+    return {"vault": vault.enabled(), "locked": envkeys.locked(), "keys": keys, "orphan_feeds": orphans, "news_sources": sources,
             "news_watching": len(news_watch.watched(user_id, (store.get_board(user_id) or {}).get("symbols") or [])),
             "news_keep_days": None if NEWS_KEEP_DAYS >= 36500 else NEWS_KEEP_DAYS, "news_poll_minutes": NEWS_REFRESH_MINUTES}
 
@@ -2025,6 +2026,15 @@ def api_data_vendors(request: Request):
                         for v in catalogue.VENDORS.values()]}
 
 
+def _refuse_if_locked() -> None:
+    """LOCKED MODE (2026-12-12): keys and source switches are set in the
+    server's settings, so every route that would change one says so."""
+    from alphadesk.ledger import envkeys
+    if envkeys.locked():
+        raise HTTPException(403, "Keys and sources are set in the server's settings on this instance: "
+                                 "change them there and restart the service.")
+
+
 @app.put("/api/sources/{name}")
 def api_source_enable(name: str, request: Request):
     """Switch on a SCRAPED source (2026-09-22). There is no key to paste, so
@@ -2039,6 +2049,7 @@ def api_source_enable(name: str, request: Request):
     from alphadesk.providers import registry
     from alphadesk.providers.scraped import SCRAPED_SOURCES
     from alphadesk.providers.webnews import is_switch
+    _refuse_if_locked()
     user_id = _key_user(request)
     # A scraped NEWS source, or the page reader, is the same kind of row on
     # the news seam (2026-12-11, providers/webnews.py): switched off the way a
@@ -2142,6 +2153,7 @@ def api_keys_set(seam: str, body: KeyIn, request: Request, background: Backgroun
     only the hint ever comes back."""
     from alphadesk.ledger import vault
     from alphadesk.providers import registry
+    _refuse_if_locked()
     user_id = _key_user(request)
     if seam == "crypto":
         seam = "prices"
@@ -2205,6 +2217,7 @@ def api_news_key_from_market_data(request: Request, background: BackgroundTasks)
     from alphadesk.ingest import news as news_mod
     from alphadesk.ledger import vault
     from alphadesk.providers import registry
+    _refuse_if_locked()
     user_id = _key_user(request)
     row = next((r for r in store.get_user_keys(user_id, "prices") if r["provider"] == "alpaca"), None)
     if row is None:
@@ -2228,6 +2241,7 @@ def api_keys_delete_provider(seam: str, provider: str, request: Request):
     """Drop ONE feed's key. News keys accumulate per provider, so removal
     must address one without taking the others."""
     from alphadesk.providers import registry
+    _refuse_if_locked()
     user_id = _key_user(request)
     if seam == "crypto":
         seam = "prices"
@@ -2241,6 +2255,7 @@ def api_keys_delete_provider(seam: str, provider: str, request: Request):
 @app.delete("/api/keys/{seam}")
 def api_keys_delete(seam: str, request: Request):
     from alphadesk.providers import registry
+    _refuse_if_locked()
     user_id = _key_user(request)
     if not store.delete_user_key(user_id, seam):
         raise HTTPException(404, "no key stored for that seam")
