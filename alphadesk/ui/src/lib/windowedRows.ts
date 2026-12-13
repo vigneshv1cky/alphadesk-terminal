@@ -158,11 +158,24 @@ export function useWindowedRows({ count, estimate, overscan = 6, resetKey }: {
     recompute()
   }, [count, estimate, recompute])
 
+  /** Current scroll offset of the attached list container. */
+  const scrollTop = useCallback(() => scroller.current?.scrollTop ?? 0, [])
+
+  /** Jump straight to a pixel offset and update the visible window immediately. */
+  const scrollTo = useCallback((y: number) => {
+    const el = scroller.current
+    if (!el) return
+    el.scrollTop = Math.max(0, y)
+    recompute()
+  }, [recompute])
+
   return {
     ...range,
     attach,
     measure,
     scrollToIndex,
+    scrollTop,
+    scrollTo,
     /** Blank space standing in for the rows above and below the window, so
      * the scrollbar reflects the whole list rather than what is rendered. */
     padTop: offsets.current[Math.min(range.start, count)] ?? 0,
