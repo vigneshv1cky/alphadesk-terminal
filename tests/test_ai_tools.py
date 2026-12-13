@@ -463,3 +463,55 @@ def test_doc_qa_answers_news_and_filing_and_drops_hallucinated_quotes(store, mon
     ans_f = doc_qa.ask_document(kind="filing", question="When do notes mature?", owner=uid,
                                 url="https://www.sec.gov/Archives/edgar/data/1/n.htm")
     assert "2031" in ans_f["answer"] and len(ans_f["quotes"]) == 1
+
+
+def test_company_brief_validates_citations_and_caches(store, monkeypatch):
+    from datetime import datetime, timezone
+    from alphadesk.ingest import company_brief, edgar, filed_figures, insider
+
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    uid = store.ensure_local_user()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    store.save_articles([{
+        "id": "cb-1", "title": "Acme wins hyperscaler AI server order",
+        "summary": "Multi-year $500M hardware order.", "source": "Reuters",
+        "url": "https://example.com/cb1", "published_at": now_iso, "tickers": ["ACME"],
+    }], owner=uid)
+    monkeypatch.setattr(filed_figures, "filed_quarter", lambda sym: {
+        "period": "quarterly", "period_end": "2026-09-30", "prior_end": "2025-09-30", "currency": "USD",
+        "metrics": [{"id": "revenue", "label": "Revenue", "unit": "currency", "value": 1_200_000_000, "change_pct": 28.5}],
+    })
+    monkeypatch.setattr(edgar, "recent_filings", lambda sym, limit=12: [
+        {"accession": "0001-26-000123", "form": "8-K", "filing_date": now_iso[:10], "items": "2.02", "url": "https://www.sec.gov/1"},
+    ])
+    monkeypatch.setattr(insider, "get_insider_trades", lambda sym, limit=12: [
+        {"transaction_date": now_iso[:10], "owner_name": "Jane CEO", "owner_title": "CEO",
+         "acquisition_or_disposition": "disposed", "securities_transacted": 10000, "transaction_value": 500000,
+         "plan_10b5_1": True, "plan_basis": "sec_checkbox", "filing_url": "https://www.sec.gov/f4"},
+    ])
+
+    calls = []
+    def fake_chat(msgs, **kw):
+        calls.append(1)
+        return {
+            "overview": "Acme grew revenue 28.5% YoY to $1.20B and landed a $500M hyperscaler order.",
+            "what_changed": [{"text": "Won a $500M hyperscaler AI server order.", "source_ids": ["N1", "FAKE"]}],
+            "bull_drivers": [{"text": "Revenue expanded 28.5% YoY to $1.20B.", "source_ids": ["X1"]}],
+            "bear_drivers": [
+                {"text": "CEO sold $500K under a scheduled 10b5-1 plan.", "source_ids": ["I1"]},
+                {"text": "Uncited claim dropped.", "source_ids": ["NOPE"]},
+            ],
+        }
+    monkeypatch.setattr(ai_client, "chat_json", fake_chat)
+
+    res = company_brief.generate_brief("ACME", uid)
+    assert res["cached"] is False
+    assert res["what_changed"][0]["source_ids"] == ["N1"]
+    assert len(res["bull_drivers"]) == 1 and len(res["bear_drivers"]) == 1
+    assert len(calls) == 1
+
+    # Cached read costs zero AI calls
+    got_cached = company_brief.cached_brief("ACME", uid)
+    assert got_cached is not None and got_cached["overview"] == res["overview"]
+    again = company_brief.generate_brief("ACME", uid)
+    assert again["cached"] is True and len(calls) == 1

@@ -1519,6 +1519,27 @@ export interface RadarSnapshot {
   rows: RadarRow[]
 }
 
+export interface CompanyBriefSource {
+  id: string
+  kind: string
+  label: string
+  title: string
+  url: string
+  at: string
+}
+
+export interface CompanyBrief {
+  symbol: string
+  overview: string
+  what_changed: { text: string; source_ids: string[] }[]
+  bull_drivers: { text: string; source_ids: string[] }[]
+  bear_drivers: { text: string; source_ids: string[] }[]
+  sources: CompanyBriefSource[]
+  source_counts: { news: number; filings: number; insiders: number }
+  model?: string
+  cached?: boolean
+}
+
 export interface OwnershipInfo {
   symbol: string
   breakdown?: Record<string, unknown>
@@ -1753,6 +1774,10 @@ export const api = {
   askDocument: (body: DocumentQAPayload) =>
     post<DocumentQAAnswer>("/api/ai/ask-document", body),
   radar: (top = 12) => get<RadarSnapshot>(`/api/radar?top=${top}`),
+  companyBriefCached: (symbol: string) =>
+    get<{ brief: CompanyBrief | null }>(`/api/symbol/${encodeURIComponent(symbol)}/company-brief`),
+  companyBriefGenerate: (symbol: string, force = false) =>
+    post<CompanyBrief>(`/api/symbol/${encodeURIComponent(symbol)}/company-brief${force ? "?force=true" : ""}`, {}),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>
