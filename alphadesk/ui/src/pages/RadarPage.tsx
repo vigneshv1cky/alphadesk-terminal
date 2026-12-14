@@ -269,26 +269,26 @@ export default function RadarPage() {
                       r.halted && "shadow-[inset_3px_0_0_var(--accent)]",
                     )}
                   >
-                    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                      <span className="rounded-xs border border-border px-1.5 text-caption font-medium text-muted-foreground">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                      <span className="rounded-xs border border-border px-1 text-label font-medium text-muted-foreground">
                         {CAT_BADGE[r.category] ?? r.category.toUpperCase()}
                       </span>
                       {r.halted && (
-                        <span className="rounded-xs bg-accent px-1.5 text-caption font-bold text-background"
+                        <span className="rounded-xs bg-accent px-1.5 text-label font-bold text-background"
                               title={r.halt_reason ?? "Trading halted"}>
                           HALT{r.halt_code ? ` · ${r.halt_code}` : ""}
                         </span>
                       )}
-                      <span className="text-emph font-bold tracking-ticker text-foreground">{r.symbol}</span>
-                      <span className="min-w-0 flex-1 truncate text-body text-muted-foreground">{r.name}</span>
+                      <span className="text-body font-bold tracking-ticker text-foreground">{r.symbol}</span>
+                      <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{r.name}</span>
                       {(r.price != null || r.change_pct != null) && (
                         <>
-                          <span className="tnum text-emph font-semibold text-foreground">{fmtPrice(r.price)}</span>
-                          <span className={cn("tnum w-[78px] text-right text-emph font-bold",
+                          <span className="tnum text-body font-semibold text-foreground">{fmtPrice(r.price)}</span>
+                          <span className={cn("tnum w-[72px] text-right text-body font-bold",
                             r.change_pct == null ? "text-muted-foreground" : up ? "text-gain" : "text-loss")}>
                             {fmtPct(r.change_pct)}
                           </span>
-                          <span className="tnum hidden w-[72px] text-right text-body text-muted-foreground sm:inline"
+                          <span className="tnum hidden w-[66px] text-right text-caption text-muted-foreground sm:inline"
                                 title="20-session average daily dollar volume">
                             {fmtMoney(r.liquidity)}
                           </span>
@@ -302,7 +302,7 @@ export default function RadarPage() {
                           onClick={e => { e.stopPropagation(); void runWhy(r) }}
                           title="Generate or refresh the plain-English catalyst brief"
                         >
-                          <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
+                          <Sparkles className="h-[10px] w-[10px]" aria-hidden="true" />
                           {busy ? "Checking" : b ? "Refresh" : "Why?"}
                         </Btn>
                       )}
@@ -313,14 +313,14 @@ export default function RadarPage() {
                         AI brief squeezed the AI text into a narrow right-hand column
                         with a giant blank gap on the left. */}
                     {r.halted && (r.halt_reason || r.halt_time) && (
-                      <div className="text-body font-medium text-accent-700">
+                      <div className="text-caption font-medium text-accent-700">
                         {r.halt_reason || "Trading halted"}
                         {r.halt_time ? <span className="ml-1.5 font-normal text-muted-foreground">· {fmtHaltTime(r.halt_time)}</span> : null}
                       </div>
                     )}
 
                     {/* Instant catalyst line: AI brief if present, else SEC filing + latest headline */}
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-body leading-[1.5]">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-body leading-[1.45]">
                       {r.latest_filing && (
                         <a
                           href={r.latest_filing.url}
@@ -328,32 +328,37 @@ export default function RadarPage() {
                           rel="noopener noreferrer"
                           onClick={e => e.stopPropagation()}
                           title={r.latest_filing.item_label ?? `SEC Form ${r.latest_filing.form}`}
-                          className="rounded-xs border border-border bg-panel px-1.5 py-0.5 text-caption font-semibold text-foreground hover:border-accent"
+                          className="rounded-xs border border-border bg-panel px-1.5 py-0.5 text-label font-semibold text-foreground hover:border-accent"
                         >
                           {r.latest_filing.form}{r.latest_filing.items.length ? ` · ${r.latest_filing.items.join(",")}` : ""} ↗
                         </a>
                       )}
                       {b ? (
                         <span className="min-w-0 flex-1 text-foreground">
-                          <span className="mr-1.5 text-caption font-semibold text-accent-700">AI</span>
+                          <span className="mr-1.5 text-label font-semibold text-accent-700">AI</span>
                           {b.summary}
+                          {b.timing && (
+                            <span className="mt-0.5 block text-caption text-muted-foreground">
+                              <span className="font-medium text-foreground">Timing:</span> {b.timing}
+                            </span>
+                          )}
                           {b.why_direction && (
-                            <span className="mt-1 block text-muted-foreground">
+                            <span className="mt-0.5 block text-caption text-muted-foreground">
                               <span className="font-medium text-foreground">Why this moves it:</span> {b.why_direction}
                             </span>
                           )}
                         </span>
                       ) : r.latest_news ? (
-                        <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                        <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">
                           <span className="mr-1.5 font-medium text-accent-700">{r.latest_news.source}</span>
                           <span className="mr-1.5">{newsTime(r.latest_news.published_at)}</span>
-                          <span className="text-foreground">{r.latest_news.title}</span>
+                          <span className="text-body text-foreground">{r.latest_news.title}</span>
                         </span>
                       ) : !r.halted && !r.latest_filing ? (
-                        <span className="text-muted-foreground">No stored headline in last 72h</span>
+                        <span className="text-caption text-muted-foreground">No stored headline in last 72h</span>
                       ) : null}
                     </div>
-                    {err && <p className="text-caption text-loss">{err}</p>}
+                    {err && <p className="text-label text-loss">{err}</p>}
                   </div>
                 )
               })}
@@ -398,7 +403,12 @@ export default function RadarPage() {
                   </div>
                   {b ? (
                     <>
-                      <p className="text-emph leading-[1.55] text-foreground">{b.summary}</p>
+                      <p className="text-body leading-[1.55] text-foreground">{b.summary}</p>
+                      {b.timing && (
+                        <p className="mt-1.5 rounded-sm bg-card px-2.5 py-1.5 text-body leading-[1.5] text-muted-foreground">
+                          <span className="font-semibold text-foreground">Timing:</span> {b.timing}
+                        </p>
+                      )}
                       {b.why_direction && (
                         <p className="mt-2 rounded-sm bg-card px-2.5 py-2 text-body leading-[1.5] text-muted-foreground">
                           <span className="font-semibold text-foreground">Why this moves it:</span> {b.why_direction}

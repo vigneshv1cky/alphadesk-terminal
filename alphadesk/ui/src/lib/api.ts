@@ -644,6 +644,7 @@ export interface MoverBrief {
   symbol: string
   has_catalyst: boolean
   summary: string
+  timing?: string | null
   why_direction?: string | null
   bullets: { text: string; source_ids: string[] }[]
   sources: MoverBriefSource[]
