@@ -99,7 +99,7 @@ export function WeekAheadPanel({ span = 12 }: { span?: number }) {
         ) : (
           <div className="space-y-3.5">
             {brief.headline && (
-              <p className="text-emph font-semibold text-foreground">{brief.headline}</p>
+              <p className="text-body font-semibold text-foreground">{brief.headline}</p>
             )}
             <p className="leading-[1.55] text-foreground">{brief.overview}</p>
 
