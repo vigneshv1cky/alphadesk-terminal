@@ -489,6 +489,14 @@ def test_mover_brief_reads_form_6k_excerpt_and_cleans_company_query(store, monke
     assert res["has_catalyst"] is True
     assert "interim financial results" in seen_prompt[0]
 
+    # Halted stock with zero news/filings explains the halt code immediately (0 AI calls)
+    monkeypatch.setattr(edgar, "recent_filings", lambda sym, limit=8: [])
+    h = mover_brief.why_moving("HALT1", uid, kind="halt", halt_code="T1", halt_reason="News pending")
+    assert h["has_catalyst"] is True and "T1" in h["summary"]
+    assert "material news" in (h["why_direction"] or "").lower()
+    h2 = mover_brief.why_moving("HALT2", uid, kind="halt", halt_code="LUDP", halt_reason="Volatility")
+    assert "volatility" in (h2["why_direction"] or "").lower()
+
 
 def test_doc_qa_answers_news_and_filing_and_drops_hallucinated_quotes(store, monkeypatch):
     import pytest

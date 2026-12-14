@@ -80,8 +80,8 @@ export function EquityOverview() {
   const aiOn = Boolean(userKeys?.ai_enabled)
   const [brief, setBrief] = useState<{ symbol: string; data: MoverBrief } | null>(null)
   const why = useMutation({
-    mutationFn: (sym: string) => api.whyMoving(sym),
-    onSuccess: (data, sym) => setBrief({ symbol: sym, data }),
+    mutationFn: (vars: { sym: string; changePct: number | null }) => api.whyMoving(vars.sym, { change_pct: vars.changePct }),
+    onSuccess: (data, vars) => setBrief({ symbol: vars.sym, data }),
   })
   useEffect(() => {
     why.reset()
@@ -143,7 +143,7 @@ export function EquityOverview() {
       symbol={q.symbol}
       title="Equity Overview"
       actions={aiOn ? (
-        <Btn size="sm" variant="strong" disabled={why.isPending} onClick={() => why.mutate(q.symbol)}>
+        <Btn size="sm" variant="strong" disabled={why.isPending} onClick={() => why.mutate({ sym: q.symbol, changePct: changePct ?? null })}>
           <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
           {why.isPending ? "Checking" : "Why moving?"}
         </Btn>
@@ -192,6 +192,11 @@ export function EquityOverview() {
               </button>
             </div>
             <p className="leading-[1.45] text-foreground">{activeBrief.summary}</p>
+            {activeBrief.why_direction && (
+              <p className="mt-1.5 text-caption leading-[1.4] text-muted-foreground">
+                <span className="font-semibold text-foreground">Why this moves it:</span> {activeBrief.why_direction}
+              </p>
+            )}
             {activeBrief.bullets.length > 0 && (
               <ul className="mt-1.5 list-disc space-y-1 pl-4 leading-[1.4] text-foreground">
                 {activeBrief.bullets.map((b, i) => (

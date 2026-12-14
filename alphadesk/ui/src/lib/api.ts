@@ -643,6 +643,7 @@ export interface MoverBrief {
   symbol: string
   has_catalyst: boolean
   summary: string
+  why_direction?: string | null
   bullets: { text: string; source_ids: string[] }[]
   sources: MoverBriefSource[]
   news_count: number
@@ -1779,8 +1780,8 @@ export const api = {
     post<NewsExplain>("/api/news/explain", { article_id: articleId }),
   filingExplain: (body: { url: string; form?: string; company?: string; accession?: string }) =>
     post<FilingExplain>("/api/filings/explain", body),
-  whyMoving: (symbol: string) =>
-    post<MoverBrief>(`/api/symbol/${encodeURIComponent(symbol)}/why-moving`, {}),
+  whyMoving: (symbol: string, ctx?: { kind?: string; change_pct?: number | null; halt_code?: string | null; halt_reason?: string | null }) =>
+    post<MoverBrief>(`/api/symbol/${encodeURIComponent(symbol)}/why-moving`, ctx ?? {}),
   transcriptTakeaways: (symbol: string, id: string) =>
     post<TranscriptTakeaways>(`/api/transcripts/${encodeURIComponent(symbol)}/takeaways`, { id }),
   askDocument: (body: DocumentQAPayload) =>
