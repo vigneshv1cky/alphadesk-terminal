@@ -93,7 +93,7 @@ export default function RadarPage() {
 
   const radar = useQuery({
     queryKey: ["radar", 12],
-    queryFn: ({ signal }) => on(signal).radar(12),
+    queryFn: ({ signal }) => on(signal).radar(20),
     refetchInterval: 45_000,
     refetchIntervalInBackground: true,
     staleTime: 20_000,

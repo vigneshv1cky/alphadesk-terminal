@@ -106,7 +106,7 @@ def _brief_filing(f: dict) -> dict[str, Any]:
     }
 
 
-def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 12,
+def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 20,
              use_cache: bool = True) -> dict[str, Any]:
     """Build one unified live Radar snapshot for `owner`, backed by a 30s
     fresh / 5m stale-while-revalidate memory cache so navigating to /radar
@@ -114,7 +114,7 @@ def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 12,
     cats = [c for c in (categories or list(CATEGORIES)) if c in CATEGORIES]
     if not cats:
         cats = list(CATEGORIES)
-    top = max(4, min(int(top or 12), 25))
+    top = max(4, min(int(top or 20), 50))
     key = (owner, tuple(cats), top)
 
     if use_cache:
