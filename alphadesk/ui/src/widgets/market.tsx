@@ -192,6 +192,11 @@ export function EquityOverview() {
               </button>
             </div>
             <p className="text-body leading-[1.55] text-foreground">{activeBrief.summary}</p>
+            {activeBrief.timing && (
+              <p className="mt-1.5 text-body leading-[1.5] text-muted-foreground">
+                <span className="font-semibold text-foreground">Timing:</span> {activeBrief.timing}
+              </p>
+            )}
             {activeBrief.why_direction && (
               <p className="mt-2 text-body leading-[1.5] text-muted-foreground">
                 <span className="font-semibold text-foreground">Why this moves it:</span> {activeBrief.why_direction}

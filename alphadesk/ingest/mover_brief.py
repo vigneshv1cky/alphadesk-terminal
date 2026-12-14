@@ -114,11 +114,13 @@ Rules:
    - If NO fresh same-day news or filing explains today's move, state plainly in `summary`: "No new press release or SEC filing appeared today" followed by the concrete price/volume context from [P1] AND (when present) 1 concise clause noting the company's most recent real update from EARLIER or OLDER BACKDROP sources so the reader knows what the company actually does (and set `has_catalyst=false`).
 4. Write in plain, jargon-free English. Never give investment advice or price predictions.
 5. Include `why_direction`: 1 short, beginner-friendly sentence explaining WHY this type of event (or no-news rebound/pullback after a steep move) typically pushes a stock UP, DOWN, or triggers a HALT (for example: share offerings dilute holders and push prices down; curing a missed debt payment eases default fear and pushes prices up; a no-news surge after a steep multi-day plunge is often short covering or an oversold rebound rather than new fundamental news). Strictly educational.
-6. Every bullet MUST list one or more valid source IDs from the provided list in `source_ids`.
-7. Return ONLY JSON:
+6. Include `timing`: 1 short, concrete line (<= 150 chars) stating BOTH (a) WHEN the key news/SEC filing landed in New York time (ET) from the provided timestamps (or "none today, last update <date>" if none), AND (b) WHEN the stock move started and happened using the daily moves timeline in [P1] and today's observed move (e.g. "News: Form 6-K filed Dec 11 · 6:05 AM ET · Move: jumped Dec 11 (+45.2%) and continued Dec 14 (+87.4%)."). Never invent times not in the sources.
+7. Every bullet MUST list one or more valid source IDs from the provided list in `source_ids`.
+8. Return ONLY JSON:
 {
   "has_catalyst": true/false,
   "summary": "1-2 plain sentences naming today's catalyst — or stating clearly that no fresh news/filing appeared today alongside the recent backdrop and price/volume context",
+  "timing": "News/filing: <exact ET date/time or none> · Move: <when the move started and happened>",
   "why_direction": "1 plain beginner-friendly sentence explaining why this event (or no-news rebound/pullback) moves the price up/down or triggers a halt, or null",
   "bullets": [
     {"text": "concise factual bullet with exact figures/dates", "source_ids": ["N1"]}
@@ -231,6 +233,31 @@ _EXCERPT_FORMS = frozenset({"6-K", "8-K", "424B5", "S-1", "S-3", "F-1", "F-3", "
 _EXCERPT_ANCHOR = re.compile(r"(?:\[EXHIBIT|EXPLANATORY NOTE|Item\s+\d+\.\d+|PRESS RELEASE|HIGHLIGHTS)", re.I)
 
 
+def _fmt_et(ts: str | None) -> str:
+    """Format an ISO timestamp or YYYY-MM-DD date in explicit New York time
+    (e.g. 'Dec 11 · 6:05 AM ET' or 'Dec 11'). Pure."""
+    s = str(ts or "").strip()
+    if not s:
+        return ""
+    if len(s) == 10 and s[4] == "-" and s[7] == "-":
+        try:
+            d = datetime.strptime(s, "%Y-%m-%d")
+            return f"{d.strftime('%b')} {d.day}"
+        except ValueError:
+            return s
+    try:
+        from alphadesk.config import ET
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        et = dt.astimezone(ET)
+        hr = et.hour % 12 or 12
+        ampm = "AM" if et.hour < 12 else "PM"
+        return f"{et.strftime('%b')} {et.day} · {hr}:{et.minute:02d} {ampm} ET"
+    except Exception:
+        return s[:16]
+
+
 def _prev_trading_day(d) -> Any:
     """Previous weekday trading day (Monday -> Friday, Sunday -> Friday,
     Saturday -> Friday, Tue-Fri -> yesterday). Pure."""
@@ -296,10 +323,32 @@ def price_context_from_bars(bars: list[dict]) -> dict[str, Any] | None:
     day_pct = round((latest / prev - 1.0) * 100.0, 1) if prev > 0 else None
 
     rel_vol = None
+    avg20 = None
     if len(vols) >= 6:
         avg20 = sum(vols[:-1][-20:]) / len(vols[:-1][-20:])
         if avg20 > 0:
             rel_vol = round(vols[-1] / avg20, 2)
+
+    # Compact 5-session daily move timeline so the brief knows WHEN the move
+    # started and accelerated (e.g. Dec 11 +45% -> Dec 14 +87%).
+    recent_days: list[dict[str, Any]] = []
+    start_idx = max(1, len(clean) - 5)
+    for i in range(start_idx, len(clean)):
+        b = clean[i]
+        p_close = float(clean[i - 1]["close"])
+        c_close = float(b["close"])
+        if p_close <= 0:
+            continue
+        d_raw = str(b.get("date") or b.get("t") or "")[:10]
+        if not d_raw:
+            continue
+        pct = round((c_close / p_close - 1.0) * 100.0, 1)
+        rv = None
+        if avg20 and avg20 > 0 and b.get("volume") is not None:
+            v = float(b["volume"])
+            if v > 0:
+                rv = round(v / avg20, 1)
+        recent_days.append({"date": d_raw, "pct": pct, "rel_vol": rv})
 
     recent_hi = max(highs[-20:])
     recent_lo = min(lows[-20:])
@@ -310,6 +359,7 @@ def price_context_from_bars(bars: list[dict]) -> dict[str, Any] | None:
         "rel_vol": rel_vol,
         "low_20d": round(recent_lo, 4),
         "high_20d": round(recent_hi, 4),
+        "recent_days": recent_days,
     }
 
 
@@ -566,11 +616,11 @@ def why_moving(
         else "down" if (kind == "loser" or (isinstance(change_pct, (int, float)) and change_pct < 0))
         else "flat"
     )
-    fp_parts: list[str] = ["v7", sym, asset_kind, dir_tag, str(halt_code or "")]
+    fp_parts: list[str] = ["v8", sym, asset_kind, dir_tag, str(halt_code or "")]
 
     # [P1] Real price & volume context (5-session prior move, relative volume,
-    # 20-day range). Deliberately omits the delayed daily bar close so the brief
-    # never contradicts the live quote price shown right above it.
+    # 20-day range, and day-by-day recent moves). Deliberately omits the delayed
+    # daily bar close so the brief never contradicts the live quote above it.
     pctx = _price_context(owner, sym) if asset_kind == "equity" else None
     if pctx:
         sources_map["P1"] = {
@@ -583,12 +633,20 @@ def why_moving(
         if pctx.get("rel_vol") is not None:
             p_parts.append(f"latest volume: {pctx['rel_vol']:.2f}x 20-day average")
         p_parts.append(f"20-day range: ${pctx['low_20d']:.2f}–${pctx['high_20d']:.2f}")
+        rdays = pctx.get("recent_days") or []
+        if rdays:
+            day_bits = [
+                f"{_fmt_et(d['date'])} {d['pct']:+.1f}%" + (f" ({d['rel_vol']:.1f}x vol)" if d.get("rel_vol") and d["rel_vol"] >= 1.5 else "")
+                for d in rdays
+            ]
+            p_parts.append("recent sessions: " + ", ".join(day_bits))
         prompt_lines.append("[P1] PRICE & VOLUME CONTEXT: " + "; ".join(p_parts))
         fp_parts.append(f"p:{pctx.get('prior_5d_pct')}:{pctx.get('rel_vol')}")
 
     for i, a in enumerate(recent_news, 1):
         sid = f"N{i}"
         pub = a.get("published_at") or ""
+        pub_et = _fmt_et(pub) or pub
         fresh_tag = "FRESH (<24h)" if pub >= fresh_24h else "EARLIER"
         sources_map[sid] = {
             "id": sid,
@@ -596,12 +654,12 @@ def why_moving(
             "label": f"{a.get('source') or 'News'}",
             "title": (a.get("title") or "").strip(),
             "url": a.get("url") or "",
-            "at": pub,
+            "at": pub_et,
             "article_id": a.get("article_id") or "",
         }
         fp_parts.append(str(a.get("article_id") or a.get("url") or ""))
         summ = (a.get("summary") or "").strip()[:260]
-        prompt_lines.append(f"[{sid}] {fresh_tag} NEWS ({pub}, {a.get('source') or ''}): {a.get('title') or ''}"
+        prompt_lines.append(f"[{sid}] {fresh_tag} NEWS ({pub_et}, {a.get('source') or ''}): {a.get('title') or ''}"
                             + (f" — {summ}" if summ else ""))
 
     for i, a in enumerate(backdrop_news, 1):
@@ -634,6 +692,7 @@ def why_moving(
         sid = f"F{i}"
         form = str(f.get("form") or "SEC").replace("SCHEDULE ", "")
         fd = str(f.get("filing_date") or f.get("file_date") or "")[:10]
+        filed_et = _fmt_et(f.get("accepted_at") or fd) or fd
         fresh_tag = "FRESH (<24h)" if fd >= filing_fresh_day else "EARLIER"
         items_str = str(f.get("items") or "").strip()
         url = f.get("url") or ""
@@ -643,7 +702,7 @@ def why_moving(
             "label": f"Form {form}",
             "title": f"Form {form}" + (f" (items {items_str})" if items_str else ""),
             "url": url,
-            "at": fd,
+            "at": filed_et,
             "accession": f.get("accession") or "",
         }
         fp_parts.append(str(f.get("accession") or ""))
@@ -652,7 +711,7 @@ def why_moving(
             excerpt = _filing_excerpt(url, max_chars=2000)
             if excerpt:
                 excerpts_read += 1
-        line = f"[{sid}] {fresh_tag} SEC FILING ({fd}): Form {form}" + (f", items: {items_str}" if items_str else "")
+        line = f"[{sid}] {fresh_tag} SEC FILING ({filed_et}): Form {form}" + (f", items: {items_str}" if items_str else "")
         if excerpt:
             line += f"\n    Excerpt: {excerpt}"
         prompt_lines.append(line)
@@ -664,16 +723,17 @@ def why_moving(
         return {**cached, "cached": True}
 
     extra_ctx = f"Asset: {asset_label} ({asset_kind})" + (f", tracks underlying {underlying_sym}" if underlying_sym else "")
-    move_ctx = ""
+    now_et_str = _fmt_et(now.isoformat())
+    move_ctx = f"Current time (ET): {now_et_str}\n"
     if is_halt:
-        move_ctx = f"Status: HALTED (code={halt_code or 'unknown'}, reason={halt_reason or 'unknown'})"
+        move_ctx += f"Status: HALTED (code={halt_code or 'unknown'}, reason={halt_reason or 'unknown'})"
         if isinstance(change_pct, (int, float)):
             move_ctx += f", move {change_pct:+.2f}%"
         move_ctx += "\n"
     elif isinstance(change_pct, (int, float)):
-        move_ctx = f"Observed move: {'UP' if change_pct >= 0 else 'DOWN'} {change_pct:+.2f}%\n"
+        move_ctx += f"Observed move today ({now_et_str}): {'UP' if change_pct >= 0 else 'DOWN'} {change_pct:+.2f}%\n"
     elif kind in ("gainer", "loser"):
-        move_ctx = f"Observed move: {'UP (gainer)' if kind == 'gainer' else 'DOWN (loser)'}\n"
+        move_ctx += f"Observed move today ({now_et_str}): {'UP (gainer)' if kind == 'gainer' else 'DOWN (loser)'}\n"
     user_msg = f"Symbol: {sym}\n{extra_ctx}\n{move_ctx}{quote_line}\nAvailable sources in the reader's terminal:\n" + "\n".join(prompt_lines)
     raw = ai_client.chat_json(
         [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": user_msg}],
@@ -702,6 +762,7 @@ def why_moving(
 
     has_cat = bool(raw.get("has_catalyst")) and bool(bullets)
     why_dir = str(raw.get("why_direction") or "").strip() or None
+    timing = str(raw.get("timing") or "").strip() or None
     if is_halt and not why_dir:
         why_dir = explain_halt(halt_code, halt_reason)
 
@@ -709,6 +770,7 @@ def why_moving(
         "symbol": sym,
         "has_catalyst": has_cat or is_halt,
         "summary": raw["summary"].strip(),
+        "timing": timing,
         "why_direction": why_dir,
         "bullets": bullets,
         "sources": [sources_map[sid] for sid in used_ids],

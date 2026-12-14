@@ -727,4 +727,6 @@ def test_why_moving_reads_recent_6k_even_with_multiple_news_stories(tmp_path, mo
     assert mover_brief._prev_trading_day(date(2026, 12, 13)) == date(2026, 12, 11)
     assert mover_brief._prev_trading_day(date(2026, 12, 12)) == date(2026, 12, 11)
     assert mover_brief._prev_trading_day(date(2026, 12, 16)) == date(2026, 12, 15)
+    assert mover_brief._fmt_et("2026-12-11T06:05:37-05:00") == "Dec 11 · 6:05 AM ET"
+    assert mover_brief._fmt_et("2026-12-11") == "Dec 11"
 
