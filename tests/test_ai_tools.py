@@ -677,3 +677,47 @@ def test_market_pulse_validates_citations_and_caches(store, monkeypatch):
     assert len(calls) == 1
     assert market_pulse.cached_pulse(uid)["headline"] == res["headline"]
     assert market_pulse.generate_pulse(uid)["cached"] is True and len(calls) == 1
+
+
+def test_why_moving_reads_recent_6k_even_with_multiple_news_stories(tmp_path, monkeypatch):
+    """RPGL regression (2026-12-14): even when 2+ generic news stories exist,
+    mover_brief must still read the newest material SEC filing excerpt (6-K /
+    8-K / 424B5) so an official board-approval 6-K is never skipped."""
+    import base64
+    import os
+    from datetime import datetime, timezone
+    monkeypatch.setenv("ALPHADESK_DATA", str(tmp_path))
+    monkeypatch.setenv("ALPHADESK_VAULT_KEY", base64.b64encode(os.urandom(32)).decode())
+    monkeypatch.setenv("ALPHADESK_AUTH", "off")
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "test-key")
+    from alphadesk import ai_client
+    from alphadesk.ingest import mover_brief
+    from alphadesk.ledger import store
+    store.init()
+    uid = store.ensure_local_user()
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    today_iso = now_iso[:10]
+    excerpt_urls: list[str] = []
+    monkeypatch.setattr(mover_brief, "_filing_excerpt", lambda url, max_chars=2000: excerpt_urls.append(url) or "Board approved AI Business Initiative.")
+    monkeypatch.setattr(mover_brief, "_price_context", lambda owner, sym: None)
+    monkeypatch.setattr(store, "articles_for_symbol", lambda *a, **k: [
+        {"article_id": "n1", "title": "RPGL company overview", "summary": "ERP software in Singapore",
+         "source": "Barron's", "url": "https://ex.com/1", "published_at": now_iso, "tickers": ["RPGL"]},
+        {"article_id": "n2", "title": "RPGL stock quote update", "summary": "Trading summary",
+         "source": "Yahoo", "url": "https://ex.com/2", "published_at": now_iso, "tickers": ["RPGL"]},
+    ])
+    monkeypatch.setattr("alphadesk.ingest.edgar.recent_filings", lambda *a, **k: [
+        {"form": "6-K", "filing_date": today_iso, "accession": "0001-26-RPGL",
+         "url": "https://www.sec.gov/Archives/edgar/data/1912884/0001/rpgl6k.htm", "items": ""},
+    ])
+    monkeypatch.setattr(ai_client, "chat_json", lambda msgs, **kw: {
+        "has_catalyst": True,
+        "summary": "RPGL filed a Form 6-K announcing board approval of its AI Business Initiative.",
+        "why_direction": "Expanding into AI can attract momentum buyers.",
+        "bullets": [{"text": "Board approved AI Business Initiative.", "source_ids": ["F1"]}],
+    })
+    res = mover_brief.why_moving("RPGL", uid, kind="gainer", change_pct=87.41)
+    assert excerpt_urls == ["https://www.sec.gov/Archives/edgar/data/1912884/0001/rpgl6k.htm"]
+    assert "AI Business Initiative" in res["summary"]
+
