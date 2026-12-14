@@ -62,6 +62,19 @@ function fmtMoney(v: number | null | undefined): string {
   return `$${v.toFixed(0)}`
 }
 
+/** Format a Nasdaq halt timestamp cleanly (ISO stamps become "Dec 13 · 9:52 AM ET"
+ * instead of raw "2026-10-27T09:52:57"; plain HH:MM:SS passes through). */
+function fmtHaltTime(raw: string | null | undefined): string {
+  if (!raw) return ""
+  const s = raw.trim()
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+    // Nasdaq halt RSS timestamps are already New York local time when tz-less.
+    const normalized = /[zZ]|[+-]\d{2}:\d{2}$/.test(s) ? s : `${s}-05:00`
+    return newsTime(normalized) || s
+  }
+  return s
+}
+
 export default function RadarPage() {
   const navigate = useNavigate()
   const { symbols, add } = useBoardSymbols()
@@ -268,15 +281,19 @@ export default function RadarPage() {
                       )}
                       <span className="text-body font-bold tracking-ticker text-foreground">{r.symbol}</span>
                       <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{r.name}</span>
-                      <span className="tnum text-body font-semibold text-foreground">{fmtPrice(r.price)}</span>
-                      <span className={cn("tnum w-[70px] text-right text-body font-bold",
-                        r.change_pct == null ? "text-muted-foreground" : up ? "text-gain" : "text-loss")}>
-                        {fmtPct(r.change_pct)}
-                      </span>
-                      <span className="tnum hidden w-[64px] text-right text-caption text-muted-foreground sm:inline"
-                            title="20-session average daily dollar volume">
-                        {fmtMoney(r.liquidity)}
-                      </span>
+                      {(r.price != null || r.change_pct != null) && (
+                        <>
+                          <span className="tnum text-body font-semibold text-foreground">{fmtPrice(r.price)}</span>
+                          <span className={cn("tnum w-[70px] text-right text-body font-bold",
+                            r.change_pct == null ? "text-muted-foreground" : up ? "text-gain" : "text-loss")}>
+                            {fmtPct(r.change_pct)}
+                          </span>
+                          <span className="tnum hidden w-[64px] text-right text-caption text-muted-foreground sm:inline"
+                                title="20-session average daily dollar volume">
+                            {fmtMoney(r.liquidity)}
+                          </span>
+                        </>
+                      )}
                       {aiOn && (
                         <Btn
                           size="sm"
@@ -291,13 +308,19 @@ export default function RadarPage() {
                       )}
                     </div>
 
+                    {/* HALT METADATA ON ITS OWN FULL-WIDTH LINE (2026-12-13, owner's
+                        recording): placing halt_reason as a flex sibling beside the
+                        AI brief squeezed the AI text into a narrow right-hand column
+                        with a giant blank gap on the left. */}
+                    {r.halted && (r.halt_reason || r.halt_time) && (
+                      <div className="text-caption font-medium text-accent-700">
+                        {r.halt_reason || "Trading halted"}
+                        {r.halt_time ? <span className="ml-1.5 font-normal text-muted-foreground">· {fmtHaltTime(r.halt_time)}</span> : null}
+                      </div>
+                    )}
+
                     {/* Instant catalyst line: AI brief if present, else SEC filing + latest headline */}
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-caption">
-                      {r.halted && r.halt_reason && (
-                        <span className="font-medium text-accent-700">
-                          {r.halt_reason}{r.halt_time ? ` (${r.halt_time})` : ""}
-                        </span>
-                      )}
                       {r.latest_filing && (
                         <a
                           href={r.latest_filing.url}
