@@ -1021,3 +1021,83 @@ def test_post_text_is_decoded_once_and_a_blank_one_is_still_media(monkeypatch):
     assert rows[1]["text"] == "&amp; stays as typed"
     # A body that was only a non-breaking space is wordless, so media only.
     assert rows[2]["text"] == "" and rows[2]["no_text"] is True
+
+
+def test_tradingview_stock_movers_parser_and_opt_in_merge(tmp_path, monkeypatch):
+    import base64
+    import os
+    from alphadesk.providers import scraped
+    from alphadesk.ingest import movers
+    from alphadesk.ledger import store, vault
+
+    parsed = scraped.parse_tv_scan_rows({
+        "data": [
+            {"d": ["RPGL", "Republic Power Group", 41.34, 87.41, 120000, 4_900_000, 500_000_000]},
+            {"d": ["BADWW", "Some Warrant", 3.50, 99.0, 200000, 700_000, None]},
+            {"d": ["AVRX", "Avere Therapeutics", 20.15, -68.11, 189422, 3_820_000, 200_000_000]},
+        ]
+    })
+    assert [r["symbol"] for r in parsed] == ["RPGL", "AVRX"]
+
+    monkeypatch.setenv("ALPHADESK_DATA", str(tmp_path))
+    monkeypatch.setenv("ALPHADESK_VAULT_KEY", base64.b64encode(os.urandom(32)).decode())
+    monkeypatch.setenv("ALPHADESK_AUTH", "off")
+    store.init()
+    uid = store.ensure_local_user()
+
+    class _FakeRouter:
+        owner = uid
+        connected = ("alpaca",)
+        answered_by = "alpaca"
+        def __init__(self):
+            self.uid = uid
+        def ask(self, method, *args, **kw):
+            if method == "category_movers":
+                return {
+                    "source": "alpaca",
+                    "funds": "exclude",
+                    "tabs": [
+                        {"id": "gainers", "label": "Gainers", "rows": [
+                            {"symbol": "ALP1", "name": "Alpaca One", "price": 10.0, "change_pct": 25.0, "volume": 100000, "turnover": 1_000_000},
+                        ]},
+                        {"id": "losers", "label": "Losers", "rows": [
+                            {"symbol": "LOS1", "name": "Loser One", "price": 12.0, "change_pct": -15.0, "volume": 100000, "turnover": 1_200_000},
+                        ]},
+                        {"id": "most_active", "label": "Active", "rows": []},
+                    ],
+                }
+            return None
+        def get(self, *a, **k): return None
+
+    tv_calls = {"n": 0}
+    def fake_tv(**kw):
+        tv_calls["n"] += 1
+        return {
+            "gainers": [
+                {"symbol": "ALP1", "name": "TV Dup", "price": 9.9, "change_pct": 24.0, "volume": 90000, "turnover": 900_000},
+                {"symbol": "TVG1", "name": "TV Gainer", "price": 15.0, "change_pct": 60.0, "volume": 500000, "turnover": 7_500_000},
+            ],
+            "losers": [
+                {"symbol": "TVL1", "name": "TV Loser", "price": 8.0, "change_pct": -40.0, "volume": 400000, "turnover": 3_200_000},
+            ],
+        }
+    monkeypatch.setattr(scraped, "tradingview_stock_movers", fake_tv)
+    monkeypatch.setattr(movers, "fund_list", lambda router: frozenset())
+    monkeypatch.setattr(movers, "_enrich_stats", lambda *a, **k: None)
+    monkeypatch.setattr(movers, "_verify_live_extremes", lambda *a, **k: None)
+
+    # Without tradingview switched on -> never calls TradingView
+    res_off = movers._build(_FakeRouter(), "k1", "stocks", 20, 2.0, (250_000.0, 0.0, 0.0))
+    assert tv_calls["n"] == 0
+    by_off = {t["id"]: [r["symbol"] for r in t["rows"]] for t in res_off["tabs"]}
+    assert by_off["gainers"] == ["ALP1"] and by_off["losers"] == ["LOS1"]
+
+    # Switch on tradingview -> merges TV gainers/losers sorted by % move, keeps Alpaca on clash
+    store.set_user_key(uid, "news", "tradingview", vault.encrypt({"api_key": "", "api_secret": "", "base_url": "", "model": ""}), "")
+    res_on = movers._build(_FakeRouter(), "k2", "stocks", 20, 2.0, (250_000.0, 0.0, 0.0))
+    assert tv_calls["n"] == 1
+    by_on = {t["id"]: t["rows"] for t in res_on["tabs"]}
+    assert [r["symbol"] for r in by_on["gainers"]] == ["TVG1", "ALP1"]
+    assert by_on["gainers"][1]["price"] == 10.0  # Alpaca's price kept on clash
+    assert [r["symbol"] for r in by_on["losers"]] == ["TVL1", "LOS1"]
+

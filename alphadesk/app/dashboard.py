@@ -1547,7 +1547,7 @@ def api_trading_halts(limit: int = 100):
 
 
 @app.get("/api/radar")
-def api_radar(categories: str = "", top: int = 12):
+def api_radar(categories: str = "", top: int = 20):
     """Live Catalyst Radar (2026-12-13): halts + top gainers + top losers
     across stocks, ETFs, crypto, currencies and commodities, joined on the
     server to each symbol's newest headline, recent SEC filing and cached AI

@@ -1949,7 +1949,7 @@ export const api = {
     history?: { role: "user" | "assistant"; content: string }[]
     deep?: boolean
   }) => post<AskDeskAnswer>("/api/ai/ask", body),
-  radar: (top = 12) => get<RadarSnapshot>(`/api/radar?top=${top}`),
+  radar: (top = 20) => get<RadarSnapshot>(`/api/radar?top=${top}`),
   companyBriefCached: (symbol: string) =>
     get<{ brief: CompanyBrief | null }>(`/api/symbol/${encodeURIComponent(symbol)}/company-brief`),
   companyBriefGenerate: (symbol: string, force = false) =>

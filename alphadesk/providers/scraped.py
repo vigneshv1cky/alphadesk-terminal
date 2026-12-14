@@ -1046,4 +1046,107 @@ def is_scraped(vendor: str | None) -> bool:
     return bool(vendor) and vendor in SCRAPED_SOURCES
 
 
-__all__ = ["SCRAPED_SOURCES", "NasdaqCalendars", "SocialPulse", "YahooPrices", "is_scraped"]
+# ── TradingView US stock movers supplement (2026-12-14) ──────────────────
+# On a free Alpaca IEX key, Alpaca's full-market dollar pool is off and its
+# raw screener returns only ~28 gainers and ~29 losers (mostly sub-$2 penny
+# stocks, leaving ~14 gainers and ~4 losers after the $2/$250K floor). When
+# the reader has switched on the `tradingview` source, this supplements stock
+# gainers and losers from TradingView's public US stock scanner pre-filtered
+# at the exact price/turnover floor (~0.15s per side, cached 45s).
+_TV_SCAN_URL = "https://scanner.tradingview.com/america/scan"
+_tv_movers_lock = threading.Lock()
+_tv_movers_cache: dict[tuple[int, float, float], tuple[float, dict]] = {}
+_TV_MOVERS_TTL_S = 45.0
+
+
+def parse_tv_scan_rows(payload: dict) -> list[dict]:
+    """Parse TradingView scanner response into AlphaDesk mover rows. Pure."""
+    from alphadesk.providers.alpaca import common_stock_symbol
+    out: list[dict] = []
+    for item in (payload or {}).get("data") or []:
+        cols = item.get("d") if isinstance(item, dict) else None
+        if not isinstance(cols, list) or len(cols) < 6:
+            continue
+        sym = str(cols[0] or "").upper().strip()
+        if not sym or not common_stock_symbol(sym):
+            continue
+        price = cols[2]
+        chg = cols[3]
+        vol = cols[4]
+        turn = cols[5]
+        mcap = cols[6] if len(cols) > 6 else None
+        if not isinstance(price, (int, float)) or not isinstance(chg, (int, float)):
+            continue
+        out.append({
+            "symbol": sym,
+            "name": str(cols[1] or "").strip() or None,
+            "price": float(price),
+            "change_pct": float(chg),
+            "volume": float(vol) if isinstance(vol, (int, float)) else None,
+            "turnover": float(turn) if isinstance(turn, (int, float)) else None,
+            "market_cap": float(mcap) if isinstance(mcap, (int, float)) else None,
+        })
+    return out
+
+
+def _fetch_tv_side(sort_order: str, limit: int, min_price: float, min_turnover: float) -> list[dict]:
+    import json
+    import urllib.request
+    flt: list[dict] = [
+        {"left": "exchange", "operation": "in_range", "right": ["NASDAQ", "NYSE", "AMEX"]},
+        {"left": "change", "operation": "greater" if sort_order == "desc" else "less", "right": 0},
+    ]
+    if min_price > 0:
+        flt.append({"left": "close", "operation": "egreater", "right": float(min_price)})
+    if min_turnover > 0:
+        flt.append({"left": "Value.Traded", "operation": "egreater", "right": float(min_turnover)})
+    body = json.dumps({
+        "markets": ["america"],
+        "symbols": {"query": {"types": ["stock", "dr"]}},
+        "filter": flt,
+        "columns": ["name", "description", "close", "change", "volume", "Value.Traded", "market_cap_basic"],
+        "sort": {"sortBy": "change", "sortOrder": sort_order},
+        "range": [0, max(10, min(int(limit), 100))],
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        _TV_SCAN_URL, data=body,
+        headers={"Content-Type": "application/json", "User-Agent": "AlphaDesk/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=8.0) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    return parse_tv_scan_rows(data)
+
+
+def tradingview_stock_movers(limit: int = 50, min_price: float = 2.0, min_turnover: float = 250_000.0) -> dict | None:
+    """Fetch top US stock gainers & losers from TradingView scanner (~0.3s),
+    cached 45s. Returns None on network failure."""
+    key = (int(limit), round(float(min_price), 2), round(float(min_turnover), 0))
+    now_m = time.monotonic()
+    with _tv_movers_lock:
+        hit = _tv_movers_cache.get(key)
+        if hit and now_m - hit[0] < _TV_MOVERS_TTL_S:
+            return hit[1]
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fg = pool.submit(_fetch_tv_side, "desc", limit, min_price, min_turnover)
+            fl = pool.submit(_fetch_tv_side, "asc", limit, min_price, min_turnover)
+            gainers = fg.result() or []
+            losers = fl.result() or []
+    except Exception as exc:
+        log.debug("tradingview stock movers failed: %s", exc)
+        return None
+    if not gainers and not losers:
+        return None
+    res = {"gainers": gainers, "losers": losers}
+    with _tv_movers_lock:
+        if len(_tv_movers_cache) > 16:
+            _tv_movers_cache.clear()
+        _tv_movers_cache[key] = (now_m, res)
+    return res
+
+
+__all__ = [
+    "SCRAPED_SOURCES", "NasdaqCalendars", "SocialPulse", "YahooPrices",
+    "is_scraped", "parse_tv_scan_rows", "tradingview_stock_movers",
+]

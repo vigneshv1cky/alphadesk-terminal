@@ -529,6 +529,49 @@ def _build(router, key: str, cat: str, top: int, mp: float, ml_floor: tuple[Opti
         d_turn = 0.0
     mt = d_turn if mt_asked is None else mt_asked
     apply_floors(tabs, mp, mt)
+    # SUPPLEMENT SHORT STOCK MOVERS WITH TRADINGVIEW (2026-12-14, the owner):
+    # on a free Alpaca IEX key, Alpaca's dollar pool is off and its raw ~28-row
+    # screener leaves only ~14 gainers and ~4 losers above $2/$250K. When the
+    # reader switched on the `tradingview` source, fill gainers/losers from
+    # TradingView's US stock scanner (keeping the primary vendor's row on clash).
+    if cat == "stocks" and getattr(router, "uid", None):
+        by_id = {t["id"]: t for t in tabs}
+        g_tab, l_tab = by_id.get("gainers"), by_id.get("losers")
+        need_g = g_tab is not None and len(g_tab["rows"]) < top
+        need_l = l_tab is not None and len(l_tab["rows"]) < top
+        if need_g or need_l:
+            try:
+                from alphadesk.ledger import store
+                from alphadesk.providers.scraped import tradingview_stock_movers
+                has_tv = any(k.get("provider") == "tradingview" for k in store.get_user_keys(router.uid, "news"))
+                if has_tv:
+                    tv = tradingview_stock_movers(limit=max(top, 50), min_price=mp, min_turnover=mt)
+                    if tv:
+                        funds = fund_list(router) if got.get("funds") == "exclude" else None
+                        for tab, key_id, reverse in ((g_tab, "gainers", True), (l_tab, "losers", False)):
+                            if tab is None:
+                                continue
+                            seen = {r["symbol"] for r in tab["rows"]}
+                            added = []
+                            for r in tv.get(key_id) or []:
+                                sym = r["symbol"]
+                                if sym in seen or (funds and sym in funds):
+                                    continue
+                                seen.add(sym)
+                                row = _row(
+                                    sym, r["price"], r["change_pct"], r.get("volume"),
+                                    name=r.get("name"),
+                                )
+                                if r.get("turnover") is not None:
+                                    row["turnover"] = r["turnover"]
+                                added.append(row)
+                            if added:
+                                merged = [*tab["rows"], *added]
+                                merged.sort(key=lambda x: x.get("change_pct") or 0.0, reverse=reverse)
+                                tab["rows"] = merged
+                        apply_floors(tabs, mp, mt)
+            except Exception as exc:
+                log.debug("tradingview movers supplement skipped: %s", exc)
     for t in tabs:
         t["rows"] = t["rows"][:max(top, 50) if (ml > 0 or mv > 0) else top]
     _enrich_stats(router, tabs, cat, venue)
