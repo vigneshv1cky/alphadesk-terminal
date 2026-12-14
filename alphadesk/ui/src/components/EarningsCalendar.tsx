@@ -237,6 +237,12 @@ function DayTable({ day, picked, pickedRow, onPick, found, estimates = true }: {
   onPick?: (symbol: string, row: EarningsRow) => void
 }) {
   if (!day.rows.length) return null
+  // On upcoming days in hybrid mode, surface analyst consensus Est EPS and
+  // Est Rev (from connected Finnhub / Alpha Vantage / FMP calendars) beside
+  // Move, while keeping past reported days strictly on Move / Max up / Max down.
+  const showUpcomingEst = !estimates && day.rows.some(
+    r => r.eps_actual == null && !r.released_at && !r.released_on && (r.eps_estimate != null || r.revenue_estimate != null),
+  )
   return (
     <section id={`day-${day.date}`} className="scroll-mt-2">
       {/* A day heading sits on the card itself above a hairline (2026-09-18):
@@ -301,18 +307,19 @@ function DayTable({ day, picked, pickedRow, onPick, found, estimates = true }: {
               <th className="hidden w-[90px] whitespace-nowrap sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-right text-label font-medium text-muted-foreground lg:table-cell" data-tip="Earnings per share as reported, once released" aria-description="Earnings per share as reported, once released">Actual EPS</th>
               <th className="w-[76px] sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-right text-label font-medium text-muted-foreground" data-tip="How far reported earnings per share came in above or below the estimate, in percent" aria-description="How far reported earnings per share came in above or below the estimate, in percent">Surprise</th>
               </>}
+              {showUpcomingEst && <>
+              <th className="w-[72px] whitespace-nowrap sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-right text-label font-medium text-muted-foreground"
+                  data-tip="Analyst consensus EPS from your connected calendar vendors — a forecast, not a company filing">Est EPS</th>
+              <th className="w-[82px] whitespace-nowrap sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-right text-label font-medium text-muted-foreground"
+                  data-tip="Analyst consensus revenue from your connected calendar vendors — a forecast, not a company filing">Est Rev</th>
+              </>}
               {!estimates && (
                 <th className="w-[76px] whitespace-nowrap sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-right text-label font-medium text-muted-foreground"
                     data-tip="How far the price has moved since the report. Measured from the last close before the results could be read — the prior session for a morning report, the report day\u2019s own close for one after the bell. Live while that session is still trading, and fixed at its close once it ends.">Move</th>
               )}
               {/* The range of the SAME window Move measures, off the same
-                  baseline. THEY USED TO HIDE BELOW lg (2026-09-29, the reader:
-                  "in mobile i dont see Max up Max down columns") — which was
-                  over-cautious. A wide table scrolls sideways inside its own
-                  panel on a phone, by deliberate convention, so a narrow
-                  screen reaches these by scrolling rather than losing them.
-                  Hiding a column is for one that cannot be reached at all. */}
-              {!estimates && <>
+                  baseline. Shown on filed days (not replaced by Est EPS / Est Rev). */}
+              {!estimates && !showUpcomingEst && <>
               <th className="w-[76px] whitespace-nowrap sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-right text-label font-medium text-muted-foreground"
                   data-tip="The highest the price reached in the same window Move measures, against the same baseline. Not floored at zero: a stock that gapped down and never traded back above the baseline shows a negative best, which says the reaction only ran one way.">Max up</th>
               <th className="w-[84px] whitespace-nowrap sticky top-[44px] z-10 border-b border-row-rule bg-panel px-2 py-2 text-right text-label font-medium text-muted-foreground"
@@ -489,6 +496,22 @@ function DayTable({ day, picked, pickedRow, onPick, found, estimates = true }: {
                     )}
                   </td>
                   </>}
+                  {showUpcomingEst && <>
+                  <td className="tnum border-b border-row-rule px-2 py-1.5 text-right text-foreground"
+                      title={r.split_note
+                        ? `Analyst consensus EPS, adjusted for ${r.split_note} (vendor quoted ${eps(r.eps_estimate_unadjusted)} pre-split)`
+                        : r.eps_estimate != null
+                          ? "Analyst consensus EPS from your connected calendar vendors (forecast, not a filing)"
+                          : "No EPS consensus estimate listed"}>
+                    {eps(r.eps_estimate)}{r.split_note ? <span className="text-muted-foreground">†</span> : null}
+                  </td>
+                  <td className="tnum border-b border-row-rule px-2 py-1.5 text-right text-foreground"
+                      title={r.revenue_estimate != null
+                        ? "Analyst consensus revenue from your connected calendar vendors (forecast, not a filing)"
+                        : "No revenue consensus estimate listed"}>
+                    {money(r.revenue_estimate)}
+                  </td>
+                  </>}
                   {!estimates && (
                     <td className={`tnum border-b border-row-rule px-2 py-1.5 text-right font-semibold ${
                       r.move_pct == null ? "text-muted-foreground"
@@ -506,7 +529,7 @@ function DayTable({ day, picked, pickedRow, onPick, found, estimates = true }: {
                   {/* Coloured by their own sign, not by the move's: a best of
                       -5% is a stock that never recovered, and painting it green
                       because it is the "up" column would say the opposite. */}
-                  {!estimates && <>
+                  {!estimates && !showUpcomingEst && <>
                   <td className={`tnum border-b border-row-rule px-2 py-1.5 text-right ${
                     r.move_high_pct == null ? "text-muted-foreground"
                       : r.move_high_pct >= 0 ? "text-gain" : "text-loss"}`}

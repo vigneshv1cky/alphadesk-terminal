@@ -102,6 +102,8 @@ def union_calendars(primary: list[dict], others: list[dict]) -> list[dict]:
                 row["actual_vendors"] = sorted(set(row.get("actual_vendors") or []) | {o["source"]})
             if row.get("eps_estimate") is None and o.get("eps_estimate") is not None:
                 row["eps_estimate"] = o["eps_estimate"]
+            if row.get("revenue_estimate") is None and o.get("revenue_estimate") is not None:
+                row["revenue_estimate"] = o["revenue_estimate"]
             # The FAST PATH for the number itself: a source that already
             # carries the actual fills a row whose calendar has not backfilled
             # it (Nasdaq's arrives overnight; Finnhub's the same session).

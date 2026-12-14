@@ -395,10 +395,16 @@ class FinnhubCompany:
     def earnings_insights(self, symbol: str) -> dict | None:
         self._need_key()
         sym = symbol.upper()
-        eps = (self._get(f"/stock/eps-estimate?symbol={sym}&freq=quarterly") or {}).get("data") or []
-        rev = (self._get(f"/stock/revenue-estimate?symbol={sym}&freq=quarterly") or {}).get("data") or []
-        if not eps and not rev:
-            return None
+        eps: list[dict] = []
+        rev: list[dict] = []
+        try:
+            eps = (self._get(f"/stock/eps-estimate?symbol={sym}&freq=quarterly") or {}).get("data") or []
+        except Exception:
+            eps = []
+        try:
+            rev = (self._get(f"/stock/revenue-estimate?symbol={sym}&freq=quarterly") or {}).get("data") or []
+        except Exception:
+            rev = []
         today = date.today().isoformat()
         by_period: dict[str, dict] = {}
         for r in eps:
@@ -409,9 +415,31 @@ class FinnhubCompany:
             if (r.get("period") or "") >= today:
                 by_period.setdefault(r["period"], {})["revenue"] = {"analysts": r.get("numberAnalysts"), "avg": _f(r.get("revenueAvg")),
                                                                   "low": _f(r.get("revenueLow")), "high": _f(r.get("revenueHigh"))}
-        periods = [{"period": k, "label": "Current quarter" if i == 0 else "Next quarter" if i == 1 else k,
-                    "eps": v.get("eps"), "revenue": v.get("revenue")} for i, (k, v) in enumerate(sorted(by_period.items())[:4])]
-        return {"symbol": sym, "periods": periods, "vendor": "finnhub"} if periods else None
+        if by_period:
+            periods = [{"period": k, "label": "Current quarter" if i == 0 else "Next quarter" if i == 1 else k,
+                        "eps": v.get("eps"), "revenue": v.get("revenue")} for i, (k, v) in enumerate(sorted(by_period.items())[:4])]
+            return {"symbol": sym, "periods": periods, "vendor": "finnhub"}
+        # Free Finnhub fallback (2026-12-13): /stock/{eps,revenue}-estimate are
+        # paid endpoints, whereas /calendar/earnings?symbol=... is free and
+        # carries the upcoming quarter's consensus EPS & revenue estimates.
+        end = (date.today() + timedelta(days=120)).isoformat()
+        cal = [r for r in (self.earnings_calendar(today, end, symbol=sym) or [])
+               if (r.get("report_date") or "") >= today
+               and (r.get("eps_estimate") is not None or r.get("revenue_estimate") is not None)]
+        if not cal:
+            return None
+        cal.sort(key=lambda r: r.get("report_date") or "")
+        periods = []
+        for i, r in enumerate(cal[:2]):
+            q_lbl = f"Q{r['fiscal_quarter']} {r['fiscal_year']}" if r.get("fiscal_quarter") and r.get("fiscal_year") else r["report_date"]
+            lbl = f"Next report ({r['report_date']})" if i == 0 else q_lbl
+            periods.append({
+                "period": r["report_date"],
+                "label": lbl,
+                "eps": {"analysts": None, "avg": r.get("eps_estimate"), "low": None, "high": None} if r.get("eps_estimate") is not None else None,
+                "revenue": {"analysts": None, "avg": r.get("revenue_estimate"), "low": None, "high": None} if r.get("revenue_estimate") is not None else None,
+            })
+        return {"symbol": sym, "periods": periods, "vendor": "finnhub"}
 
     def earnings_calendar(self, start: str, end: str, symbol: str | None = None) -> list[dict] | None:
         self._need_key()

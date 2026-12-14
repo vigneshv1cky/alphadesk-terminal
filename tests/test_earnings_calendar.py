@@ -190,7 +190,7 @@ def test_hybrid_week_past_week_is_edgar_only_and_makes_no_vendor_calls(monkeypat
     assert [r["symbol"] for r in wed["rows"]] == ["ORCL"]
 
 
-def test_hybrid_week_straddling_today_keeps_past_edgar_and_adds_expected_without_estimates(monkeypatch):
+def test_hybrid_week_straddling_today_keeps_past_edgar_and_adds_expected_with_consensus(monkeypatch):
     from datetime import datetime
     from alphadesk.config import ET
 
@@ -221,14 +221,14 @@ def test_hybrid_week_straddling_today_keeps_past_edgar_and_adds_expected_without
             # Vendor row for FILED (already filed today) -> EDGAR row wins
             {"symbol": "FILED", "report_date": "2026-12-16", "session": "BMO", "confirmed": True,
              "sources": "finnhub,alphavantage", "evidence": ec.EVIDENCE_CORROBORATED, "eps_estimate": 2.00},
-            # Upcoming today AMC -> kept, consensus estimates stripped
+            # Upcoming today AMC -> kept with consensus EPS & revenue, unfiled actual stripped
             {"symbol": "MU", "report_date": "2026-12-16", "session": "AMC", "confirmed": True,
              "sources": "finnhub,alphavantage", "evidence": ec.EVIDENCE_CORROBORATED,
-             "eps_estimate": 1.75, "eps_actual": None, "surprise_pct": None, "estimate_count": 28},
-            # Future Thursday -> kept, consensus estimates stripped
+             "eps_estimate": 1.75, "revenue_estimate": 63.8e9, "eps_actual": None, "surprise_pct": None, "estimate_count": 28},
+            # Future Thursday -> kept with consensus EPS & revenue, unfiled surprise/actual stripped
             {"symbol": "ACN", "report_date": "2026-12-17", "session": "BMO", "confirmed": False,
              "sources": "finnhub", "evidence": ec.EVIDENCE_SINGLE,
-             "eps_estimate": 3.40, "surprise_pct": 2.5},
+             "eps_estimate": 3.40, "revenue_estimate": 19.5e9, "eps_actual": 3.55, "surprise_pct": 2.5},
         ]
     monkeypatch.setattr(ec, "rows_between", fake_rows)
     class _FakeRouter:
@@ -243,9 +243,37 @@ def test_hybrid_week_straddling_today_keeps_past_edgar_and_adds_expected_without
     assert [r["symbol"] for r in by["2026-12-15"]] == ["PAST"]
     assert [r["symbol"] for r in by["2026-12-16"]] == ["FILED", "MU"]
     assert by["2026-12-16"][0]["move_pct"] == 4.2
-    assert by["2026-12-16"][1]["eps_estimate"] is None and by["2026-12-16"][1]["move_pct"] is None
+    assert by["2026-12-16"][1]["eps_estimate"] == 1.75
+    assert by["2026-12-16"][1]["revenue_estimate"] == 63.8e9
+    assert by["2026-12-16"][1]["move_pct"] is None
     assert [r["symbol"] for r in by["2026-12-17"]] == ["ACN"]
-    assert by["2026-12-17"][0]["eps_estimate"] is None and by["2026-12-17"][0]["surprise_pct"] is None
+    assert by["2026-12-17"][0]["eps_estimate"] == 3.40
+    assert by["2026-12-17"][0]["revenue_estimate"] == 19.5e9
+    assert by["2026-12-17"][0]["eps_actual"] is None
+    assert by["2026-12-17"][0]["surprise_pct"] is None
+
+
+def test_finnhub_earnings_insights_falls_back_to_free_calendar(monkeypatch):
+    from datetime import date, timedelta
+    from alphadesk.providers.prices import FinnhubPrices
+
+    fh = FinnhubPrices(api_key="demo-key")
+    upcoming = (date.today() + timedelta(days=5)).isoformat()
+    def fake_get(path):
+        if "eps-estimate" in path or "revenue-estimate" in path:
+            raise RuntimeError("403 forbidden on free tier")
+        return {"earningsCalendar": [
+            {"symbol": "ACN", "date": upcoming, "hour": "bmo", "epsEstimate": 3.98,
+             "revenueEstimate": 19_550_000_000, "quarter": 1, "year": 2027},
+        ]}
+    monkeypatch.setattr(fh, "_get", fake_get)
+    got = fh.earnings_insights("ACN")
+    assert got is not None and got["vendor"] == "finnhub"
+    assert len(got["periods"]) == 1
+    p = got["periods"][0]
+    assert p["period"] == upcoming
+    assert p["eps"]["avg"] == 3.98
+    assert p["revenue"]["avg"] == 19_550_000_000
 
 
 def test_hybrid_week_without_calendar_vendors_reports_forward_unavailable(monkeypatch):

@@ -291,7 +291,7 @@ def merge_same_release(rows: list[dict]) -> list[dict]:
             out.append(r)
             continue
         k = kept[key]
-        for field in ("eps_estimate", "eps_actual", "surprise_pct", "estimate_count", "market_cap", "company_name"):
+        for field in ("eps_estimate", "revenue_estimate", "eps_actual", "surprise_pct", "estimate_count", "market_cap", "company_name"):
             if k.get(field) is None and r.get(field) is not None:
                 k[field] = r[field]
         if k.get("session") not in ("BMO", "AMC") and r.get("session") in ("BMO", "AMC"):
@@ -1570,14 +1570,16 @@ def hybrid_week(start: Optional[str] = None) -> dict:
             sym = r["symbol"].upper()
             if sym in filed_syms:
                 continue
-            # Consensus forecasts and vendor actuals without an SEC filing belong
-            # on the Analysis page, never here; recompute evidence afterwards so
-            # an unfiled vendor actual cannot outrank corroborated upcoming names.
+            # Keep analyst consensus EPS & revenue on upcoming rows so the
+            # reader sees Wall Street expectations before a release (owner call,
+            # 2026-12-13), while still stripping unfiled vendor actuals and
+            # surprise so nothing unfiled masquerades as a filed report.
             clean = dict(r)
-            for k in ("eps_estimate", "eps_actual", "surprise_pct", "estimate_count",
-                      "placeholder_actual", "eps_estimate_unadjusted", "split_note",
+            for k in ("eps_actual", "surprise_pct", "placeholder_actual",
                       "actual_at", "actual_basis"):
                 clean[k] = None
+            clean.setdefault("eps_estimate", None)
+            clean.setdefault("revenue_estimate", None)
             clean["evidence"] = evidence_of(clean)
             clean.setdefault("move_pct", None)
             clean.setdefault("move_high_pct", None)
