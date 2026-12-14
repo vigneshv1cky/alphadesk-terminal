@@ -77,15 +77,9 @@ own vendor keys. There is no write surface.
 
 ## Does it use AI to analyse the market?
 
-No, and that is deliberate. No panel is written by a model; every figure is
-shown with its source. The only model in the system is a small embedding
-model, self-hosted on CPU. It does two jobs: it matches news stories by
-meaning, and it tells a fund built on one company from a sector basket that
-merely shares its name — it writes nothing, and scores nothing for you. No
-text leaves the server, and one setting turns it off.
+Raw vendor records, SEC filings and market prices always stay primary and untouched. When you supply an optional AI key (`ALPHADESK_AI_API_KEY`), AlphaDesk enables strictly **on-demand, cached, citation-backed** AI briefs across the terminal — plain-English news & feed digests, SEC filing & dilution checks, multi-asset "Why moving?" catalyst briefs on Markets and Radar, pre-earnings expectations & post-earnings reaction checks (with verbatim-verified guidance quotes), Company briefs, Market pulse, Portfolio board briefs, Options positioning reads, 10-K business summaries, and Week ahead calendar briefs.
 
-The reasoning is meant to happen in your own agent, where you can see exactly
-what it was given.
+AI never runs silently over unread feeds, never ranks or scores stocks, and never gives buy/sell/hold advice. Deep open-ended multi-company research still happens in your own agent over the 53 read-only MCP tools.
 
 ## Can I self-host it?
 
@@ -94,10 +88,7 @@ Yes, and that is the main way it is meant to run:
     pip install alphadesk
     python -m alphadesk.main dashboard
 
-Docker works too, and the image bakes the embedding model in. SQLite by
-default, Postgres when given a connection string. Two required settings: a
-vault key that seals stored vendor keys, and an SEC user-agent string with
-contact details. See the README.
+Docker works too; the default slim image (`LOCAL_EMBEDDINGS=0`) skips local PyTorch and runs cleanly on 1 vCPU / 2 GiB RAM. SQLite by default, Postgres when given a connection string. Two required settings: a vault key that seals stored vendor keys, and an SEC user-agent string with contact details. See the README.
 
 ## What does it cost?
 

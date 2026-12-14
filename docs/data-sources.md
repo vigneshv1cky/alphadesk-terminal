@@ -101,16 +101,23 @@ Checked from installed package metadata:
 | cryptography | Apache-2.0 / BSD |
 | mcp | MIT |
 | pg8000 | BSD-3-Clause |
-| sentence-transformers | Apache-2.0 |
-| transformers | Apache-2.0 |
-| torch (CPU build) | BSD-3-Clause |
 
 No AGPL or other copyleft dependency remains, and none may be added.
 
-**The embedding model** used for search by meaning, **Qwen3-Embedding-0.6B**
-(Alibaba), is Apache-2.0. It is self-hosted in the server process and baked
-into the image: no news text is sent to a third party, and there is no model
-key.
+**Optional AI briefs and semantic search:** The default slim install and Docker
+image (`LOCAL_EMBEDDINGS=0`) ship with zero PyTorch/transformers dependencies.
+When `ALPHADESK_AI_API_KEY` is configured, AlphaDesk sends only the specific
+record you clicked to summarize to your configured OpenAI-compatible provider
+over HTTPS (`alphadesk/ai_client.py`, stdlib `urllib`), caching answers in
+`ai_cache` per account. Optional local CPU embeddings (`Qwen3-Embedding-0.6B`,
+Apache-2.0) remain available when built with `LOCAL_EMBEDDINGS=1` and
+`ALPHADESK_SEMANTIC_SEARCH=on`.
+
+**Optional news-search fallback (`alphadesk/providers/webnews.py`):** When
+stored feeds have no recent headline for a moving symbol, catalyst lookup falls
+back over plain HTTP in order: optional Tavily API (`TAVILY_API_KEY`) → Yahoo
+Finance per-symbol RSS → Google News RSS (7-day window, strict ticker/company
+relevance filter) → DuckDuckGo news.
 
 ## What AlphaDesk stores
 
@@ -123,6 +130,7 @@ row keyed to it.
 | Data | Whose | Kept |
 |---|---|---|
 | Vendor keys, sealed with AES-256-GCM under `ALPHADESK_VAULT_KEY` | the reader | until removed |
+| Cached on-demand AI briefs (`ai_cache`, keyed by owner + kind + content hash + model) | the reader | until refreshed or account deleted |
 | News stories (headline, summary, url, source, symbols) | the reader | 7 days after publication |
 | Full article text (feeds licensed to deliver it) | the reader | 72 hours |
 | Headline meaning vectors, for search by meaning | the reader | with their story |
