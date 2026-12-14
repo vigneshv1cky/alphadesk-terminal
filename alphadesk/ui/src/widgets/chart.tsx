@@ -199,18 +199,33 @@ function useCanvasHeight(ref: React.RefObject<HTMLDivElement | null>, ready: boo
       // it is the thing to measure.
       const section = el.closest("[data-slot=widget]")
       if (!section) return
-      const delta = Math.round(section.getBoundingClientRect().height) - tile
+      let delta: number
+      if (placed) {
+        // FREEFORM TILE FIT (2026-12-14, caught on Markets ?tiles=...54):
+        // Inside Collage, section height is locked to `tile` and `body` scrolls
+        // internally, so `section.height - tile` is always 0 even when delayed-
+        // bar notices or a wrapped toolbar push ChartRanges (1D 5D 1M ...) off
+        // the bottom of the card. Measure the content wrapper's real height
+        // against `body.clientHeight` instead, and clear any leftover scrollTop.
+        const avail = body.clientHeight
+        if (avail <= 0) return
+        delta = Math.round(el.getBoundingClientRect().height) - avail
+        if (body.scrollTop > 0) body.scrollTop = 0
+      } else {
+        delta = Math.round(section.getBoundingClientRect().height) - tile
+      }
       if (Math.abs(delta) > 2) setH(Math.max(floor, now.current - delta))
     }
-    // WATCHED, because one pass is not enough: the canvas changes, the bands
-    // around it reflow, and the new error is only visible on the layout after
-    // that. It stops on its own once the error is under 2px.
+    // WATCHED on BOTH `body` (tile resizes) AND `el` (delayed-bar banner or
+    // wrapped toolbar/range rows changing inner height inside a fixed tile).
     measure()
-    const body = ref.current?.parentElement
+    const el = ref.current
+    const body = el?.parentElement
     const ro = body ? new ResizeObserver(measure) : null
     if (body && ro) ro.observe(body)
+    if (el && ro) ro.observe(el)
     return () => { ro?.disconnect() }
-  }, [ref, tile, ready, floor])
+  }, [ref, tile, ready, floor, placed])
   return h
 }
 
@@ -280,8 +295,10 @@ export function MarketChart({ span = 6, symbol: symbolProp }: {
       scroll={undefined}
       ownHeight
     >
-      {/* The measuring point: the top of the body, below the tile header. */}
-      <div ref={bodyRef} />
+      {/* Single inner wrapper measured by useCanvasHeight so toolbar wraps and
+          delayed-bar notices shrink the canvas cleanly instead of clipping the
+          bottom range picker below the tile edge. */}
+      <div ref={bodyRef}>
       <ChartToolbar
         type={e.type} onType={e.setType}
         scale={e.scale} onScale={e.setScale}
@@ -327,6 +344,7 @@ export function MarketChart({ span = 6, symbol: symbolProp }: {
           the two are one decision, and pinning minute bars onto a year is not
           a thing to preserve. */}
       <ChartRanges range={e.range} onRange={e.pickRange} loading={e.switching} />
+      </div>
     </Widget>
   )
 }
