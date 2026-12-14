@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { Search } from "lucide-react"
+import { Search, Sparkles } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useBoardSymbols } from "@/lib/boardSymbols"
+import { useUserKeys } from "@/lib/queries"
+import { openAskDesk } from "@/components/AskDeskDrawer"
 
 type Hit = { symbol: string; name: string; exchange?: string; asset_class?: string }
 
@@ -35,8 +37,11 @@ const PAGES: { label: string; path: string; words?: string }[] = [
 type Item =
   | { kind: "page"; label: string; path: string }
   | { kind: "symbol"; label: string; name: string; path: string }
+  | { kind: "ask"; label: string; question: string }
 
 export function CommandPalette() {
+  const { data: userKeys } = useUserKeys()
+  const aiOn = Boolean(userKeys?.ai_enabled)
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState("")
   const [hits, setHits] = useState<Hit[]>([])
@@ -82,10 +87,20 @@ export function CommandPalette() {
     return ranked.sort((a, b) => Number(!a.label.toLowerCase().startsWith(needle)) - Number(!b.label.toLowerCase().startsWith(needle))).slice(0, 6)
   }, [q])
 
-  const items: Item[] = useMemo(() => [
-    ...pages.map(p => ({ kind: "page" as const, label: p.label, path: p.path })),
-    ...hits.map(h => ({ kind: "symbol" as const, label: h.symbol, name: h.name, path: `/chart?symbol=${h.symbol}` })),
-  ], [pages, hits])
+  const items: Item[] = useMemo(() => {
+    const trimmed = q.trim()
+    const base: Item[] = [
+      ...pages.map(p => ({ kind: "page" as const, label: p.label, path: p.path })),
+      ...hits.map(h => ({ kind: "symbol" as const, label: h.symbol, name: h.name, path: `/chart?symbol=${h.symbol}` })),
+    ]
+    if (aiOn && trimmed.length >= 3) {
+      const askItem: Item = { kind: "ask", label: `Ask AlphaDesk: ${trimmed}`, question: trimmed }
+      // When the query looks like a natural-language question (has a space or '?'), put Ask first!
+      if (trimmed.includes(" ") || trimmed.includes("?")) return [askItem, ...base]
+      return [...base, askItem]
+    }
+    return base
+  }, [pages, hits, q, aiOn])
 
   useEffect(() => { setAt(0) }, [q, hits.length])
 
@@ -104,6 +119,7 @@ function Open({ q, setQ, items, at, setAt, field, close }: {
   const go = (it: Item | undefined) => {
     if (!it) return
     close()
+    if (it.kind === "ask") { openAskDesk(it.question); return }
     if (it.kind !== "symbol") { navigate(it.path); return }
     add(it.label)
     const next = symbols.includes(it.label) ? symbols : [...symbols, it.label]
@@ -123,8 +139,8 @@ function Open({ q, setQ, items, at, setAt, field, close }: {
               if (e.key === "ArrowUp") { e.preventDefault(); setAt(a => Math.max(0, a - 1)) }
               if (e.key === "Enter") { e.preventDefault(); go(items[at]) }
             }}
-            placeholder="A page, or a symbol"
-            aria-label="Go to a page or a symbol"
+            placeholder="A page, a symbol, or ask a question"
+            aria-label="Go to a page, a symbol, or ask a question"
             className="h-11 w-full bg-transparent text-body outline-none placeholder:text-muted-foreground" />
           <kbd className="rounded-xs border border-border px-1 text-label text-muted-foreground">esc</kbd>
         </div>
@@ -132,10 +148,15 @@ function Open({ q, setQ, items, at, setAt, field, close }: {
           {items.map((it, i) => (
             <button key={`${it.kind}-${it.label}-${i}`} type="button" onMouseEnter={() => setAt(i)} onClick={() => go(it)}
               className={cn("flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-caption", i === at && "bg-surface")}>
-              <span className={cn("shrink-0", it.kind === "symbol" ? "w-16 font-semibold" : "w-16 text-label uppercase tracking-caps text-muted-foreground")}>
-                {it.kind === "symbol" ? it.label : "page"}
+              <span className={cn("shrink-0",
+                it.kind === "symbol" ? "w-16 font-semibold"
+                  : it.kind === "ask" ? "inline-flex w-16 items-center gap-1 text-label font-semibold uppercase tracking-caps text-accent-700"
+                  : "w-16 text-label uppercase tracking-caps text-muted-foreground")}>
+                {it.kind === "symbol" ? it.label
+                  : it.kind === "ask" ? <><Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />Ask</>
+                  : "page"}
               </span>
-              <span className="truncate">{it.kind === "symbol" ? it.name : it.label}</span>
+              <span className="truncate">{it.kind === "symbol" ? it.name : it.kind === "ask" ? it.question : it.label}</span>
             </button>
           ))}
           {!items.length && (
