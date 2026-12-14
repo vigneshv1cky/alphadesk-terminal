@@ -518,7 +518,7 @@ def test_mover_brief_freshness_trigger_and_price_context(store, monkeypatch):
     monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
     mover_brief._bar_memo.clear()
     uid = store.ensure_local_user()
-    old_iso = (datetime.now(timezone.utc) - timedelta(hours=40)).isoformat()
+    old_iso = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
     store.save_articles([{
         "id": "mei-old", "title": "Methode plunges after Q2 loss",
         "summary": "Stock dropped 57% to $4.33.", "source": "Reuters",
@@ -720,4 +720,11 @@ def test_why_moving_reads_recent_6k_even_with_multiple_news_stories(tmp_path, mo
     res = mover_brief.why_moving("RPGL", uid, kind="gainer", change_pct=87.41)
     assert excerpt_urls == ["https://www.sec.gov/Archives/edgar/data/1912884/0001/rpgl6k.htm"]
     assert "AI Business Initiative" in res["summary"]
+
+    # Trading-day freshness helper: Monday -> Friday, Sunday -> Friday, Wed -> Tue
+    from datetime import date
+    assert mover_brief._prev_trading_day(date(2026, 12, 14)) == date(2026, 12, 11)
+    assert mover_brief._prev_trading_day(date(2026, 12, 13)) == date(2026, 12, 11)
+    assert mover_brief._prev_trading_day(date(2026, 12, 12)) == date(2026, 12, 11)
+    assert mover_brief._prev_trading_day(date(2026, 12, 16)) == date(2026, 12, 15)
 
