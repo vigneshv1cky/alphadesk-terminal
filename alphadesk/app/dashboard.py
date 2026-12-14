@@ -1975,6 +1975,36 @@ def api_economic(start: str = Query("", max_length=10), end: str = Query("", max
         raise HTTPException(400, "start and end are ISO dates")
 
 
+@app.get("/api/calendars/week-ahead")
+def api_calendars_week_ahead_cached(start: str | None = None):
+    """Zero-AI cache check for the Week ahead macro & catalyst brief."""
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import week_ahead
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    return {"brief": week_ahead.cached_week_ahead(owner, start=start)}
+
+
+@app.post("/api/calendars/week-ahead")
+def api_calendars_week_ahead_generate(body: dict | None = None, force: bool = False):
+    """On-demand Week ahead macro & catalyst brief (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import week_ahead
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    payload = body if isinstance(body, dict) else {}
+    start = str(payload.get("start") or "").strip()[:10] or None
+    try:
+        return week_ahead.generate_week_ahead(owner, start=start, force=bool(force or payload.get("force")))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
 @app.get("/api/calendars/{kind}")
 def api_corporate_calendar(kind: str, start: str = Query("", max_length=10), end: str = Query("", max_length=10)):
     """Market-wide dividends, stock splits or IPOs for a window
@@ -3308,6 +3338,53 @@ def api_earnings_prebrief_generate(symbol: str, body: dict | None = None, force:
             sym, owner,
             report_date=str(payload.get("report_date") or "").strip()[:10] or None,
             session=str(payload.get("session") or "").strip()[:8] or None,
+            eps_estimate=_num(payload.get("eps_estimate")),
+            revenue_estimate=_num(payload.get("revenue_estimate")),
+            force=bool(force or payload.get("force")),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
+@app.get("/api/earnings/reaction/{symbol}")
+def api_earnings_reaction_cached(symbol: str):
+    """Zero-AI cache check for Post-earnings reaction & guidance brief."""
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import earnings_reaction
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    return {"brief": earnings_reaction.cached_reaction(sym, owner)}
+
+
+@app.post("/api/earnings/reaction/{symbol}")
+def api_earnings_reaction_generate(symbol: str, body: dict | None = None, force: bool = False):
+    """On-demand Post-earnings reaction & verbatim guidance check (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import earnings_reaction
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    payload = body if isinstance(body, dict) else {}
+    def _num(v):
+        try:
+            return float(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+    try:
+        return earnings_reaction.generate_reaction(
+            sym, owner,
+            report_date=str(payload.get("report_date") or "").strip()[:10] or None,
+            move_pct=_num(payload.get("move_pct")),
             eps_estimate=_num(payload.get("eps_estimate")),
             revenue_estimate=_num(payload.get("revenue_estimate")),
             force=bool(force or payload.get("force")),

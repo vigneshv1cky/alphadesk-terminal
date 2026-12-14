@@ -1642,6 +1642,49 @@ export interface NewsDigest {
   cached?: boolean
 }
 
+export interface EarningsReactionBrief {
+  symbol: string
+  report_date: string | null
+  move_pct: number | null
+  headline: string
+  summary: string
+  results_vs_expectations: {
+    eps_verdict: "Beat" | "Missed" | "In line" | "Uncompared"
+    revenue_verdict: "Beat" | "Missed" | "In line" | "Uncompared"
+    detail: string
+  }
+  guidance: {
+    direction: "Raised" | "Cut" | "Maintained" | "Not given"
+    summary: string
+    quote: string
+    filing_url: string
+    filing_label: string
+  }
+  drivers: { topic: string; detail: string; source_ids: string[] }[]
+  why_moved: string
+  sources: CompanyBriefSource[]
+  model?: string
+  cached?: boolean
+}
+
+export interface WeekAheadBrief {
+  start: string
+  end: string
+  headline: string
+  overview: string
+  events: {
+    when: string
+    category: "Macro" | "Rates" | "Earnings" | "Corporate"
+    title: string
+    why_it_matters: string
+    source_ids: string[]
+  }[]
+  sources: CompanyBriefSource[]
+  counts: { economic: number; earnings: number; ipos: number; splits: number }
+  model?: string
+  cached?: boolean
+}
+
 export interface MarketPulse {
   headline: string
   overview: string
@@ -1940,6 +1983,32 @@ export const api = {
     force = false,
   ) =>
     post<NewsDigest>("/api/news/digest", { articles, label, force }),
+  earningsReactionCached: (symbol: string) =>
+    get<{ brief: EarningsReactionBrief | null }>(`/api/earnings/reaction/${encodeURIComponent(symbol)}`),
+  earningsReactionGenerate: (
+    symbol: string,
+    opts?: {
+      report_date?: string | null
+      move_pct?: number | null
+      eps_estimate?: number | null
+      revenue_estimate?: number | null
+      force?: boolean
+    },
+  ) =>
+    post<EarningsReactionBrief>(
+      `/api/earnings/reaction/${encodeURIComponent(symbol)}${opts?.force ? "?force=true" : ""}`,
+      {
+        report_date: opts?.report_date ?? null,
+        move_pct: opts?.move_pct ?? null,
+        eps_estimate: opts?.eps_estimate ?? null,
+        revenue_estimate: opts?.revenue_estimate ?? null,
+        force: Boolean(opts?.force),
+      },
+    ),
+  weekAheadCached: (start?: string | null) =>
+    get<{ brief: WeekAheadBrief | null }>(`/api/calendars/week-ahead${start ? `?start=${encodeURIComponent(start)}` : ""}`),
+  weekAheadGenerate: (start?: string | null, force = false) =>
+    post<WeekAheadBrief>(`/api/calendars/week-ahead${force ? "?force=true" : ""}`, { start: start ?? null, force }),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>

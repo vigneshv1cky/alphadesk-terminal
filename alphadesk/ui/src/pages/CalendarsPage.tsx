@@ -1,4 +1,5 @@
 import { ComposedBoard } from "@/components/ComposedBoard"
+import { WeekAheadPanel } from "@/components/WeekAheadPanel"
 import { EconomicCalendarPanel } from "@/components/EconomicCalendar"
 import { DividendCalendarPanel, IpoCalendarPanel, SplitCalendarPanel } from "@/components/CorporateCalendars"
 import { GovernmentActionsPanel } from "@/components/GovernmentActions"
@@ -14,6 +15,7 @@ export default function CalendarsPage() {
     <ComposedBoard
       page="calendars"
       panels={[
+        { id: "week-ahead", label: "Week ahead brief", node: <WeekAheadPanel span={12} /> },
         { id: "economic", label: "Economic calendar", node: <EconomicCalendarPanel span={12} /> },
         // WHAT AN AGENCY ACTUALLY DID, beside when a release is due
         // (2026-09-23). Market-wide and not about one company, which is what
