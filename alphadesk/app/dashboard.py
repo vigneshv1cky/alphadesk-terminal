@@ -3145,6 +3145,55 @@ def api_earnings_consensus(symbol: str):
     return {**router.ask("earnings_insights", sym), "vendor": router.answered_by}
 
 
+@app.get("/api/earnings/pre-brief/{symbol}")
+def api_earnings_prebrief_cached(symbol: str):
+    """Return an already-cached Pre-earnings brief for `symbol` if one exists
+    (zero AI calls). Returns `{"brief": null}` when none is cached."""
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import earnings_prebrief
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    return {"brief": earnings_prebrief.cached_prebrief(sym, owner)}
+
+
+@app.post("/api/earnings/pre-brief/{symbol}")
+def api_earnings_prebrief_generate(symbol: str, body: dict | None = None, force: bool = False):
+    """On-demand Pre-earnings brief (consensus EPS/rev + options-implied move
+    + management's verbatim prior-quarter guidance + watchpoints)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import earnings_prebrief
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    payload = body if isinstance(body, dict) else {}
+    def _num(v):
+        try:
+            return float(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+    try:
+        return earnings_prebrief.generate_prebrief(
+            sym, owner,
+            report_date=str(payload.get("report_date") or "").strip()[:10] or None,
+            session=str(payload.get("session") or "").strip()[:8] or None,
+            eps_estimate=_num(payload.get("eps_estimate")),
+            revenue_estimate=_num(payload.get("revenue_estimate")),
+            force=bool(force or payload.get("force")),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
 @app.get("/{path:path}", include_in_schema=False)
 def spa(path: str):
     # CACHE POLICY (2026-09-11). The shell carried no Cache-Control, so the
