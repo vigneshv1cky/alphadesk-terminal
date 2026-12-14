@@ -1397,10 +1397,11 @@ class AlpacaPrices:
         """{most_active, gainers, losers} rows {symbol, name, price,
         change_pct, volume} from the screener, volume from consolidated daily
         bars (the gainers list carries none of its own)."""
+        from alpaca.data.enums import MostActivesBy
         from alpaca.data.requests import MarketMoversRequest, MostActivesRequest
         client = self._client("screener")
         try:
-            act = list(getattr(client.get_most_actives(MostActivesRequest(top=100)), "most_actives", []) or [])
+            act = list(getattr(client.get_most_actives(MostActivesRequest(top=100, by=MostActivesBy.VOLUME)), "most_actives", []) or [])
             mv = client.get_market_movers(MarketMoversRequest(top=50))
         except Exception as exc:
             raise self._wrap("screener", exc) from exc
