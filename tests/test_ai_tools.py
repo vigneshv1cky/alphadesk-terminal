@@ -498,6 +498,53 @@ def test_mover_brief_reads_form_6k_excerpt_and_cleans_company_query(store, monke
     assert "volatility" in (h2["why_direction"] or "").lower()
 
 
+def test_mover_brief_freshness_trigger_and_price_context(store, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from alphadesk.ingest import edgar, mover_brief
+
+    bars = [
+        {"close": 10.0, "high": 10.4, "low": 9.8, "volume": 500_000},
+        {"close": 9.8, "high": 10.1, "low": 9.5, "volume": 520_000},
+        {"close": 9.5, "high": 9.9, "low": 9.2, "volume": 480_000},
+        {"close": 7.0, "high": 7.5, "low": 6.8, "volume": 600_000},
+        {"close": 5.2, "high": 5.8, "low": 5.0, "volume": 550_000},
+        {"close": 4.33, "high": 4.9, "low": 4.2, "volume": 500_000},
+        {"close": 5.46, "high": 5.6, "low": 4.4, "volume": 1_500_000},
+    ]
+    ctx = mover_brief.price_context_from_bars(bars)
+    assert ctx is not None and ctx["prior_5d_pct"] == -56.7 and ctx["rel_vol"] > 2.5
+
+    # Even with an older 48h stored story, zero stories in the last 16h triggers live search!
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    mover_brief._bar_memo.clear()
+    uid = store.ensure_local_user()
+    old_iso = (datetime.now(timezone.utc) - timedelta(hours=40)).isoformat()
+    store.save_articles([{
+        "id": "mei-old", "title": "Methode plunges after Q2 loss",
+        "summary": "Stock dropped 57% to $4.33.", "source": "Reuters",
+        "url": "https://example.com/mei", "published_at": old_iso, "tickers": ["MEI"],
+    }], owner=uid)
+    monkeypatch.setattr(edgar, "recent_filings", lambda sym, limit=8: [])
+    monkeypatch.setattr(mover_brief, "_price_context", lambda owner, sym: ctx)
+    live_called = []
+    monkeypatch.setattr(mover_brief, "_live_web_search_fallback", lambda owner, q, sym, since, limit=6: live_called.append(q) or [])
+    seen = []
+    def fake_chat(msgs, **kw):
+        seen.append(msgs[-1]["content"])
+        return {
+            "has_catalyst": False,
+            "summary": "No new press release or SEC filing appeared today; MEI is rebounding +26% on 2.8x volume after last week's -56.7% post-earnings drop.",
+            "why_direction": "Sharp bounces with no fresh news after a steep selloff are often driven by short covering or oversold buying.",
+            "bullets": [{"text": "Prior 5-session drop of -56.7% with latest volume 2.8x average.", "source_ids": ["P1"]}],
+        }
+    monkeypatch.setattr(ai_client, "chat_json", fake_chat)
+
+    res = mover_brief.why_moving("MEI", uid, kind="gainer", change_pct=26.1)
+    assert len(live_called) >= 1
+    assert "[P1] PRICE & VOLUME CONTEXT" in seen[0] and "EARLIER NEWS" in seen[0]
+    assert res["why_direction"] and "short covering" in res["why_direction"]
+
+
 def test_doc_qa_answers_news_and_filing_and_drops_hallucinated_quotes(store, monkeypatch):
     import pytest
     from alphadesk.ingest import doc_qa, edgar
