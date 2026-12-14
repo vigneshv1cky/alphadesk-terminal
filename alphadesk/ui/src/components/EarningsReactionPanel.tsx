@@ -157,7 +157,7 @@ export function EarningsReactionPanel({
             </div>
 
             {brief.headline && (
-              <p className="text-emph font-semibold text-foreground">{brief.headline}</p>
+              <p className="text-body font-semibold text-foreground">{brief.headline}</p>
             )}
             <p className="leading-[1.55] text-foreground">{brief.summary}</p>
 

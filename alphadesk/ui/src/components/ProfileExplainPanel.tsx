@@ -71,7 +71,7 @@ export function ProfileExplainPanel({ symbol, span = 12 }: { symbol: string; spa
         ) : (
           <div className="space-y-3.5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-emph font-semibold text-foreground">{brief.one_liner}</p>
+              <p className="text-body font-semibold text-foreground">{brief.one_liner}</p>
               {brief.filing_url && (
                 <a
                   href={brief.filing_url}

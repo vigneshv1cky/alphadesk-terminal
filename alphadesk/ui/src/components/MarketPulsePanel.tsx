@@ -70,7 +70,7 @@ export function MarketPulsePanel({ span = 12 }: { span?: number }) {
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-emph font-bold tracking-tight text-foreground">{pulse.headline}</p>
+              <p className="text-body font-semibold text-foreground">{pulse.headline}</p>
               {(pulse.leading_sectors.length > 0 || pulse.lagging_sectors.length > 0) && (
                 <div className="flex flex-wrap items-center gap-1.5 text-caption">
                   {pulse.leading_sectors.slice(0, 2).map(s => (
