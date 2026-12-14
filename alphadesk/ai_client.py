@@ -33,12 +33,19 @@ log = logging.getLogger("alphadesk.ai")
 
 USER_AGENT = "AlphaDesk/1.0 (market research terminal)"
 DEFAULT_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
-DEFAULT_CHAT_MODEL = "glm-5.3-flash"
+# Two-tier defaults on OpenCode Go (benchmarked 2026-12-13):
+#   - Fast tier (`chat_model`): GPT-6 Luna (~2.0s, $0.10/$0.50 per 1M, 272K context)
+#     for Plain English news, Why moving, follow-up Q&A and PR fallback.
+#   - Deep tier (`deep_model`): Kimi K3.1 Pro (~3.8s, $60/mo Go allowance, zero
+#     retention, tuned for financial research) for Company briefs, SEC filings,
+#     Exhibit 99.1 extraction and Earnings call transcript takeaways.
+DEFAULT_CHAT_MODEL = "gpt-6-luna"
+DEFAULT_DEEP_MODEL = "kimi-k3.1-pro"
 DEFAULT_EMBED_MODEL = "qwen3-embedding-8b"
 DEFAULT_DECISION_URL = "https://opencode.ai/inference/go/systemone/v1"
 DEFAULT_DECISION_MODEL = "jev-1.14"
 
-CHAT_TIMEOUT_S = 35.0
+CHAT_TIMEOUT_S = 45.0
 EMBED_TIMEOUT_S = 20.0
 EMBED_BATCH = 32
 
@@ -62,6 +69,12 @@ def base_url() -> str:
 
 def chat_model() -> str:
     return (os.environ.get("ALPHADESK_AI_MODEL") or DEFAULT_CHAT_MODEL).strip()
+
+
+def deep_model() -> str:
+    """Flagship model for dense financial documents & multi-source synthesis
+    (Company brief, SEC filings, Exhibit 99.1, Earnings transcripts)."""
+    return (os.environ.get("ALPHADESK_AI_DEEP_MODEL") or DEFAULT_DEEP_MODEL).strip()
 
 
 def embed_model() -> str:

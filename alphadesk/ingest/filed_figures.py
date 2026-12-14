@@ -314,7 +314,7 @@ def extract_release_figures(symbol: str, on: str | None = None, *, owner: str = 
     accession = str(picked.get("accession") or "")
     url = str(picked.get("url") or "")
     filed_on = str(picked.get("filing_date") or picked.get("file_date") or "")[:10]
-    model = ai_client.chat_model()
+    model = ai_client.deep_model()
     cache_key = f"{sym}:{accession}"
     cached = store.get_ai_cache(owner, "exhibit99_figures", cache_key, model)
     if cached is not None:
@@ -332,7 +332,7 @@ def extract_release_figures(symbol: str, on: str | None = None, *, owner: str = 
         ],
         model=model,
         session_id=f"alphadesk-filing-{sym}",
-        max_tokens=2400,
+        max_tokens=3200,
     )
     if not raw:
         raise ai_client.AIError("the model returned no structured figures")

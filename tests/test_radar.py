@@ -17,7 +17,8 @@ def test_radar_merges_halts_gainers_losers_with_instant_catalysts(store, monkeyp
          "url": "https://example.com/btc", "published_at": now_iso, "tickers": ["COIN"]},
     ], owner=uid)
     monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
-    store.set_ai_cache(uid, "why_moving", "ACME:deadbeef", "glm-5.3-flash", {
+    from alphadesk import ai_client
+    store.set_ai_cache(uid, "why_moving", "ACME:deadbeef", ai_client.chat_model(), {
         "symbol": "ACME", "has_catalyst": True,
         "summary": "FDA cleared Acme's device this morning.",
         "bullets": [{"text": "FDA clearance announced.", "source_ids": ["N1"]}],

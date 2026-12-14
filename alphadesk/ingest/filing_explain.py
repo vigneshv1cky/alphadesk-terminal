@@ -75,7 +75,7 @@ def explain_filing(
     if not is_sec_url(clean_url):
         raise ValueError("only https://www.sec.gov/ filing URLs are allowed")
 
-    model = ai_client.chat_model()
+    model = ai_client.deep_model()
     ref_key = (accession or "").strip() or hashlib.sha1(clean_url.encode("utf-8")).hexdigest()[:20]
     cached = store.get_ai_cache(owner, CACHE_KIND, ref_key, model)
     if cached is not None:
@@ -95,7 +95,7 @@ def explain_filing(
         [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": user_msg}],
         model=model,
         session_id=f"alphadesk-filing-exp-{ref_key[:12]}",
-        max_tokens=2000,
+        max_tokens=3000,
     )
     if not raw or not isinstance(raw.get("plain_english"), str) or not raw["plain_english"].strip():
         raise ai_client.AIError("the model returned no filing explanation")
