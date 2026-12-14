@@ -260,15 +260,17 @@ def _filing_excerpt(url: str, max_chars: int = 2400) -> str:
 
 
 def _live_web_search_fallback(owner: str, query: str, symbol: str, since_dt: datetime, limit: int = 6) -> list[dict]:
-    """If the reader switched on the DuckDuckGo web-search source, run one
-    fresh search for currencies, commodities or quiet ETFs/stocks."""
+    """Run the tiered plain-HTTP web/RSS fallback (Tavily -> Yahoo RSS ->
+    Google News RSS -> DuckDuckGo) when either TAVILY_API_KEY is configured
+    or the reader switched on the websearch source."""
     try:
         from alphadesk.providers import webnews
-        keys = store.get_user_keys(owner, "news")
-        if not any(k.get("provider") == "websearch" for k in keys):
-            return []
-        raw = webnews._search_news(query)
-        arts = webnews.search_articles(raw, since_dt.timestamp(), limit, symbol)
+        has_tavily = bool(webnews._tavily_key())
+        if not has_tavily:
+            keys = store.get_user_keys(owner, "news")
+            if not any(k.get("provider") == "websearch" for k in keys):
+                return []
+        arts = webnews.tiered_web_search(query, symbol, since_dt.timestamp(), limit)
         return [{
             "article_id": a.id, "title": a.title, "summary": a.summary,
             "source": a.source, "url": a.url, "published_at": a.published_at,

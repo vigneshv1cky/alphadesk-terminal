@@ -46,8 +46,9 @@ LABELS = {
     "opencode": "ALPHADESK_AI_API_KEY",
     "opencode go": "ALPHADESK_AI_API_KEY",
     "ai": "ALPHADESK_AI_API_KEY",
+    "tavily": "TAVILY_API_KEY",
 }
-TEMPLATE_LINES = ["alpaca key", "alpaca secret", "fmp", "finnhub", "polygon", "alpha vantage", "opencode"]
+TEMPLATE_LINES = ["alpaca key", "alpaca secret", "fmp", "finnhub", "polygon", "alpha vantage", "opencode", "tavily"]
 
 _LINE = re.compile(r"^(\s*)([A-Za-z][A-Za-z ]*?)\s*:[ \t]*(.*?)\s*$")
 
