@@ -55,15 +55,19 @@ THREE RULES, each kept on purpose:
 
 from __future__ import annotations
 
+import email.utils
 import hashlib
 import json
 import logging
+import os
 import re
 import threading
 import time
+import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import date, datetime, timezone
 from html import unescape
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlparse
 from zoneinfo import ZoneInfo
 
 from alphadesk.providers import scraped as _scraped
@@ -473,9 +477,225 @@ def search_articles(results: list[dict], floor: float, limit: int, symbol: str) 
     return out[:limit]
 
 
+_GENERIC_QUOTE_SPAM = re.compile(
+    r"(?:stock price,\s*news,\s*quote\s*&\s*history|stock price forecast|should you buy\b|"
+    r"stock quote price and forecast|latest stock price,\s*analysis,\s*news and trading ideas)",
+    re.I,
+)
+
+
+def _rss_pub_epoch(raw: str | None) -> float:
+    if not raw:
+        return 0.0
+    try:
+        dt = email.utils.parsedate_to_datetime(raw.strip())
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return 0.0
+
+
+def _tavily_key() -> str:
+    return (os.environ.get("TAVILY_API_KEY") or "").strip()
+
+
+def tavily_articles(query: str, floor: float, limit: int, symbol: str, *, days: int = 7) -> list[Article]:
+    """Tier 1 (optional, 1,000 free searches/mo): Tavily news search API over
+    plain JSON HTTP. Returns [] when TAVILY_API_KEY is unset."""
+    key = _tavily_key()
+    if not key or not query.strip():
+        return []
+    body = json.dumps({
+        "api_key": key,
+        "query": query.strip(),
+        "topic": "news",
+        "days": max(1, min(int(days), 14)),
+        "max_results": max(1, min(int(limit), 10)),
+        "search_depth": "basic",
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.tavily.com/search", data=body,
+        headers={"Content-Type": "application/json", "Accept": "application/json", "User-Agent": USER_AGENT},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10.0) as resp:
+        data = json.loads(resp.read().decode("utf-8", "replace"))
+    out: list[Article] = []
+    now_ts = time.time()
+    for r in (data.get("results") or []):
+        if not isinstance(r, dict):
+            continue
+        title = _plain(str(r.get("title") or ""))
+        url = str(r.get("url") or "").strip()
+        summary = _plain(str(r.get("content") or ""))[:4000]
+        if not title or not url.startswith("http") or not is_likely_english(title, summary):
+            continue
+        at = _rss_pub_epoch(r.get("published_date"))
+        if not at:
+            try:
+                raw_d = str(r.get("published_date") or "").strip()
+                if raw_d:
+                    at = datetime.fromisoformat(raw_d.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                at = 0.0
+        if at and at < floor:
+            continue
+        pub_ts = at or now_ts
+        host = (urlparse(url).hostname or "").replace("www.", "") or "tavily"
+        out.append(Article(
+            id="tavily-" + hashlib.sha1(url.encode()).hexdigest()[:16],
+            title=title, url=url, published_at=_iso(pub_ts),
+            symbols=[symbol], summary=summary, source=host,
+        ))
+    out.sort(key=lambda a: a.published_at, reverse=True)
+    return out[:limit]
+
+
+def parse_yahoo_rss(xml_text: str | bytes, floor: float, limit: int, symbol: str) -> list[Article]:
+    """Parse Yahoo Finance per-symbol RSS XML into Articles. Pure."""
+    if not xml_text:
+        return []
+    root = ET.fromstring(xml_text)
+    out: list[Article] = []
+    for it in root.findall(".//item"):
+        title = _plain(it.findtext("title") or "")
+        url = (it.findtext("link") or "").strip()
+        summary = _plain(it.findtext("description") or "")[:4000]
+        at = _rss_pub_epoch(it.findtext("pubDate"))
+        if not title or not url.startswith("http") or (at and at < floor):
+            continue
+        if not is_likely_english(title, summary):
+            continue
+        out.append(Article(
+            id="yahoorss-" + hashlib.sha1(url.encode()).hexdigest()[:16],
+            title=title, url=url, published_at=_iso(at or time.time()),
+            symbols=[symbol], summary=summary, source="Yahoo Finance",
+        ))
+    out.sort(key=lambda a: a.published_at, reverse=True)
+    return out[:limit]
+
+
+def yahoo_rss_articles(symbol: str, floor: float, limit: int) -> list[Article]:
+    """Tier 2 ($0, ~150 ms, ~1-5 min freshness, exact ticker): Yahoo Finance
+    per-symbol RSS feed over plain HTTP."""
+    sym = (symbol or "").upper().strip()
+    if not sym:
+        return []
+    q_sym = f"{sym}=X" if len(sym) == 6 and sym.isalpha() and sym[:3] in ("EUR", "USD", "GBP", "AUD", "NZD", "CAD", "CHF", "JPY") else sym
+    url = "https://feeds.finance.yahoo.com/rss/2.0/headline?" + urlencode({"s": q_sym, "region": "US", "lang": "en-US"})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/rss+xml,application/xml"})
+    with urllib.request.urlopen(req, timeout=8.0) as resp:
+        raw = resp.read()
+    return parse_yahoo_rss(raw, floor, limit, sym)
+
+
+def parse_google_news_rss(xml_text: str | bytes, floor: float, limit: int, symbol: str) -> list[Article]:
+    """Parse Google News RSS XML into Articles, splitting 'Headline - Source'
+    and dropping generic stock-quote/forecast pages. Pure."""
+    if not xml_text:
+        return []
+    root = ET.fromstring(xml_text)
+    out: list[Article] = []
+    for it in root.findall(".//item"):
+        raw_title = _plain(it.findtext("title") or "")
+        url = (it.findtext("link") or "").strip()
+        src_el = it.find("source")
+        src = _plain(src_el.text or "") if src_el is not None else ""
+        title = raw_title
+        if " - " in raw_title:
+            head, tail = raw_title.rsplit(" - ", 1)
+            if head and tail:
+                title = head.strip()
+                if not src:
+                    src = tail.strip()
+        at = _rss_pub_epoch(it.findtext("pubDate"))
+        if not title or not url.startswith("http") or (at and at < floor):
+            continue
+        if _GENERIC_QUOTE_SPAM.search(title) or not is_likely_english(title, ""):
+            continue
+        out.append(Article(
+            id="gnrss-" + hashlib.sha1(url.encode()).hexdigest()[:16],
+            title=title, url=url, published_at=_iso(at or time.time()),
+            symbols=[symbol], summary="", source=src or "Google News",
+        ))
+    out.sort(key=lambda a: a.published_at, reverse=True)
+    return out[:limit]
+
+
+def google_news_rss_articles(query: str, floor: float, limit: int, symbol: str) -> list[Article]:
+    """Tier 3 ($0, ~150 ms, 7-day window): Google News RSS over plain HTTP."""
+    if not query.strip():
+        return []
+    q = f"{query.strip()} when:7d"
+    url = "https://news.google.com/rss/search?" + urlencode({"q": q, "hl": "en-US", "gl": "US", "ceid": "US:en"})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/rss+xml,application/xml"})
+    with urllib.request.urlopen(req, timeout=8.0) as resp:
+        raw = resp.read()
+    return parse_google_news_rss(raw, floor, limit, symbol)
+
+
+def tiered_web_search(
+    query: str,
+    symbol: str,
+    floor: float,
+    limit: int = 8,
+    *,
+    use_yahoo_ticker: bool = True,
+) -> list[Article]:
+    """TIERED WEB NEWS FALLBACK (2026-12-13, replacing DuckDuckGo-only):
+      1. Tavily news API (when TAVILY_API_KEY is configured — 1,000 free/mo)
+      2. Yahoo Finance per-symbol RSS (~150 ms, ~1-5 min freshness, exact ticker)
+      3. Google News RSS (7-day window, ~150 ms, broad small-cap coverage)
+      4. DuckDuckGo news (last resort)
+    Stops once at least min(3, limit) clean English articles are gathered."""
+    target = min(3, max(1, limit))
+    seen_urls: set[str] = set()
+    seen_titles: set[str] = set()
+    out: list[Article] = []
+
+    def _add(batch: list[Article]) -> None:
+        for a in batch:
+            ukey = a.url.split("?", 1)[0].rstrip("/").lower()
+            tkey = re.sub(r"[^a-z0-9]+", " ", a.title.lower()).strip()[:80]
+            if ukey in seen_urls or (tkey and tkey in seen_titles):
+                continue
+            seen_urls.add(ukey)
+            if tkey:
+                seen_titles.add(tkey)
+            out.append(a)
+
+    if _tavily_key():
+        try:
+            _add(tavily_articles(query, floor, limit, symbol))
+        except Exception as exc:
+            log.debug("tavily search failed (%s): %s", symbol, exc)
+
+    if len(out) < target and use_yahoo_ticker and symbol:
+        try:
+            _add(yahoo_rss_articles(symbol, floor, limit))
+        except Exception as exc:
+            log.debug("yahoo rss failed (%s): %s", symbol, exc)
+
+    if len(out) < target and query:
+        try:
+            _add(google_news_rss_articles(query, floor, limit, symbol))
+        except Exception as exc:
+            log.debug("google news rss failed (%s): %s", symbol, exc)
+
+    if len(out) < target and query:
+        try:
+            _add(search_articles(_search_news(query), floor, limit, symbol))
+        except Exception as exc:
+            log.debug("duckduckgo news failed (%s): %s", symbol, exc)
+
+    out.sort(key=lambda a: a.published_at, reverse=True)
+    return out[:limit]
+
+
 class WebSearchNews:
-    """A news search for the company by name. Wide and slow, so it is asked
-    last and only for a symbol the faster sources left with nothing recent."""
+    """Tiered web/RSS news search (Tavily -> Yahoo RSS -> Google News RSS ->
+    DuckDuckGo). Asked last when TradingView and Finviz found nothing recent."""
 
     name = "websearch"
     official = False
@@ -501,9 +721,9 @@ class WebSearchNews:
         for raw in symbols:
             sym = str(raw or "").strip().upper()
             phrase = search_phrase(sym) if sym else None
-            if not phrase:
+            if not sym:
                 continue
-            out.extend(search_articles(_search_news(phrase), floor, limit, sym))
+            out.extend(tiered_web_search(phrase or f"{sym} stock", sym, floor, limit))
         return out[:limit]
 
 

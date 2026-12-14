@@ -559,3 +559,59 @@ def test_a_watch_pass_leaves_the_poll_cursor_alone(store, monkeypatch):
     assert news_watch.cycle() == {uid[:8]: 1}
     after = {r["provider"]: r.get("last_used_at") for r in store.get_user_keys(uid, "news")}
     assert after == before
+
+
+def test_yahoo_and_google_rss_parsing_and_tiered_fallback_order(monkeypatch):
+    yahoo_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Tantech Announces Global Live Entertainment Expansion</title>
+        <link>https://finance.yahoo.com/news/tanh-1.html</link>
+        <description>Strategic expansion via US subsidiary.</description>
+        <pubDate>Fri, 11 Dec 2026 14:30:00 +0000</pubDate>
+      </item>
+    </channel></rss>"""
+    floor = datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp()
+    y = webnews.parse_yahoo_rss(yahoo_xml, floor, 5, "TANH")
+    assert len(y) == 1 and y[0].source == "Yahoo Finance" and y[0].symbols == ["TANH"]
+
+    gn_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Z Squared Secures New Distribution Deal - GlobeNewswire</title>
+        <link>https://news.google.com/articles/zsqr-1</link>
+        <pubDate>Fri, 11 Dec 2026 15:00:00 +0000</pubDate>
+        <source url="https://globenewswire.com">GlobeNewswire</source>
+      </item>
+      <item>
+        <title>ZSQR Stock Price Forecast. Should You Buy ZSQR? - StockInvest</title>
+        <link>https://news.google.com/articles/zsqr-spam</link>
+        <pubDate>Fri, 11 Dec 2026 15:05:00 +0000</pubDate>
+      </item>
+    </channel></rss>"""
+    g = webnews.parse_google_news_rss(gn_xml, floor, 5, "ZSQR")
+    assert len(g) == 1 and g[0].title == "Z Squared Secures New Distribution Deal" and g[0].source == "GlobeNewswire"
+
+    # Tiered priority: Tavily -> Yahoo RSS -> Google News RSS -> DuckDuckGo (stops once >= 3 found)
+    called = []
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.setattr(webnews, "yahoo_rss_articles", lambda sym, fl, lim: called.append("yahoo") or [
+        base.Article(id=f"y-{i}", title=f"Yahoo headline {i}", url=f"https://ex.com/{i}",
+                     published_at="2026-12-11T15:00:00Z", symbols=[sym], source="Yahoo Finance")
+        for i in range(3)
+    ])
+    monkeypatch.setattr(webnews, "google_news_rss_articles", lambda *a, **k: called.append("google") or [])
+    monkeypatch.setattr(webnews, "_search_news", lambda *a, **k: called.append("ddg") or [])
+    got = webnews.tiered_web_search("Tantech TANH", "TANH", floor, limit=6)
+    assert len(got) == 3 and called == ["yahoo"]
+
+    # With TAVILY_API_KEY set, Tavily runs FIRST
+    called.clear()
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-12345")
+    monkeypatch.setattr(webnews, "tavily_articles", lambda q, fl, lim, sym: called.append("tavily") or [
+        base.Article(id=f"t-{i}", title=f"Tavily story {i}", url=f"https://tav.com/{i}",
+                     published_at="2026-12-12T15:00:00Z", symbols=[sym], source="reuters.com")
+        for i in range(3)
+    ])
+    got2 = webnews.tiered_web_search("Tantech TANH", "TANH", floor, limit=6)
+    assert len(got2) == 3 and called == ["tavily"]
