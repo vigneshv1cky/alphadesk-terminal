@@ -558,10 +558,13 @@ def _build(router, key: str, cat: str, top: int, mp: float, ml_floor: tuple[Opti
                                 if sym in seen or (funds and sym in funds):
                                     continue
                                 seen.add(sym)
-                                added.append(_row(
+                                row = _row(
                                     sym, r["price"], r["change_pct"], r.get("volume"),
-                                    name=r.get("name"), turnover=r.get("turnover"),
-                                ))
+                                    name=r.get("name"),
+                                )
+                                if r.get("turnover") is not None:
+                                    row["turnover"] = r["turnover"]
+                                added.append(row)
                             if added:
                                 merged = [*tab["rows"], *added]
                                 merged.sort(key=lambda x: x.get("change_pct") or 0.0, reverse=reverse)

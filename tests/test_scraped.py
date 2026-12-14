@@ -1056,9 +1056,15 @@ def test_tradingview_stock_movers_parser_and_opt_in_merge(tmp_path, monkeypatch)
                 return {
                     "source": "alpaca",
                     "funds": "exclude",
-                    "gainers": [{"symbol": "ALP1", "name": "Alpaca One", "price": 10.0, "change_pct": 25.0, "volume": 100000, "turnover": 1_000_000}],
-                    "losers": [{"symbol": "LOS1", "name": "Loser One", "price": 12.0, "change_pct": -15.0, "volume": 100000, "turnover": 1_200_000}],
-                    "most_active": [],
+                    "tabs": [
+                        {"id": "gainers", "label": "Gainers", "rows": [
+                            {"symbol": "ALP1", "name": "Alpaca One", "price": 10.0, "change_pct": 25.0, "volume": 100000, "turnover": 1_000_000},
+                        ]},
+                        {"id": "losers", "label": "Losers", "rows": [
+                            {"symbol": "LOS1", "name": "Loser One", "price": 12.0, "change_pct": -15.0, "volume": 100000, "turnover": 1_200_000},
+                        ]},
+                        {"id": "most_active", "label": "Active", "rows": []},
+                    ],
                 }
             return None
         def get(self, *a, **k): return None
