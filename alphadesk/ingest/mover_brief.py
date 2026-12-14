@@ -549,7 +549,7 @@ def why_moving(
         else "down" if (kind == "loser" or (isinstance(change_pct, (int, float)) and change_pct < 0))
         else "flat"
     )
-    fp_parts: list[str] = ["v5", sym, asset_kind, dir_tag, str(halt_code or "")]
+    fp_parts: list[str] = ["v6", sym, asset_kind, dir_tag, str(halt_code or "")]
 
     # [P1] Real price & volume context (5-session prior move, relative volume,
     # 20-day range) so a no-news rebound after a -57% crash is explained plainly.
@@ -603,11 +603,15 @@ def why_moving(
         prompt_lines.append(f"[{sid}] OLDER BACKDROP (>7d) ({pub[:10]}, {a.get('source') or ''}): {a.get('title') or ''}"
                             + (f" — {summ}" if summ else ""))
 
-    # READ MATERIAL FILING EXCERPT ONLY WHEN NEWS IS SPARSE (< 2 stories,
-    # e.g. TANH's Form 6-K) — skips 1-3s of SEC HTTP fetches when headlines
-    # already explain the move.
+    # ALWAYS READ THE NEWEST MATERIAL SEC FILING EXCERPT (2026-12-14, caught on
+    # RPGL +87.41%): RPGL had 2 boilerplate news items so the old `< 2 news`
+    # guard skipped its Dec 11 Form 6-K announcing board approval of its AI
+    # Business Initiative, leaving the model to say "its contents are not
+    # provided here". EDGAR documents cache in sec_documents after the first
+    # read (~0.4s once, 0ms thereafter), so always read 1 material filing (up
+    # to 2 when news has fewer than 4 stories).
     excerpts_read = 0
-    max_excerpts = 1 if len(recent_news) < 2 else 0
+    max_excerpts = 2 if len(recent_news) < 4 else 1
     for i, f in enumerate(recent_filings, 1):
         sid = f"F{i}"
         form = str(f.get("form") or "SEC").replace("SCHEDULE ", "")
