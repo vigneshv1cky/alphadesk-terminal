@@ -1540,6 +1540,18 @@ export interface CompanyBrief {
   cached?: boolean
 }
 
+export interface MarketPulse {
+  headline: string
+  overview: string
+  bullets: { text: string; source_ids: string[] }[]
+  leading_sectors: { symbol: string; label: string; change_pct: number }[]
+  lagging_sectors: { symbol: string; label: string; change_pct: number }[]
+  sources: CompanyBriefSource[]
+  updated_at: string
+  model?: string
+  cached?: boolean
+}
+
 export interface OwnershipInfo {
   symbol: string
   breakdown?: Record<string, unknown>
@@ -1778,6 +1790,9 @@ export const api = {
     get<{ brief: CompanyBrief | null }>(`/api/symbol/${encodeURIComponent(symbol)}/company-brief`),
   companyBriefGenerate: (symbol: string, force = false) =>
     post<CompanyBrief>(`/api/symbol/${encodeURIComponent(symbol)}/company-brief${force ? "?force=true" : ""}`, {}),
+  marketPulseCached: () => get<{ pulse: MarketPulse | null }>("/api/market/pulse"),
+  marketPulseGenerate: (force = false) =>
+    post<MarketPulse>(`/api/market/pulse${force ? "?force=true" : ""}`, {}),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>

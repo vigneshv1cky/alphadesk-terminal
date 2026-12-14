@@ -578,3 +578,47 @@ def test_company_brief_validates_citations_and_caches(store, monkeypatch):
     assert got_cached is not None and got_cached["overview"] == res["overview"]
     again = company_brief.generate_brief("ACME", uid)
     assert again["cached"] is True and len(calls) == 1
+
+
+def test_market_pulse_validates_citations_and_caches(store, monkeypatch):
+    from datetime import datetime, timezone
+    from alphadesk.ingest import market_pulse, movers, sectors
+
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
+    uid = store.ensure_local_user()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    store.save_articles([{
+        "id": "mp-1", "title": "Treasury yields rise after hot CPI inflation print",
+        "summary": "Core CPI came in above forecasts.", "source": "Reuters",
+        "url": "https://example.com/mp1", "published_at": now_iso, "tickers": ["SPY"],
+    }], owner=uid)
+    monkeypatch.setattr(sectors, "sectors", lambda: {
+        "benchmark": {"symbol": "SPY", "change_pct": -0.8},
+        "sectors": [
+            {"symbol": "XLE", "label": "Energy", "change_pct": 1.4},
+            {"symbol": "XLK", "label": "Technology", "change_pct": -1.6},
+        ],
+        "industries": [],
+    })
+    monkeypatch.setattr(movers, "_treasury", lambda: {
+        "tabs": [{"id": "yields", "rows": [{"symbol": "US10Y", "name": "10Y", "price": 4.42, "change": 0.08}]}],
+    })
+    calls = []
+    def fake_chat(msgs, **kw):
+        calls.append(1)
+        return {
+            "headline": "Energy leads while Tech slips on higher yields",
+            "overview": "SPY fell 0.8% as the 10-year Treasury yield climbed to 4.42% after hot CPI data.",
+            "bullets": [
+                {"text": "Energy gained 1.4% while Technology dropped 1.6%.", "source_ids": ["S1", "BOGUS"]},
+                {"text": "10Y yield rose to 4.42% following CPI.", "source_ids": ["Y1", "N1"]},
+            ],
+        }
+    monkeypatch.setattr(ai_client, "chat_json", fake_chat)
+
+    res = market_pulse.generate_pulse(uid)
+    assert res["cached"] is False and res["bullets"][0]["source_ids"] == ["S1"]
+    assert res["leading_sectors"][0]["symbol"] == "XLE" and res["lagging_sectors"][0]["symbol"] == "XLK"
+    assert len(calls) == 1
+    assert market_pulse.cached_pulse(uid)["headline"] == res["headline"]
+    assert market_pulse.generate_pulse(uid)["cached"] is True and len(calls) == 1

@@ -1409,6 +1409,33 @@ def api_sectors():
     return sectors.sectors()
 
 
+@app.get("/api/market/pulse")
+def api_market_pulse_cached():
+    """Return any already-cached Market Pulse brief for the reader (zero AI calls)."""
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import market_pulse
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    return {"pulse": market_pulse.cached_pulse(owner)}
+
+
+@app.post("/api/market/pulse")
+def api_market_pulse_generate(force: bool = False):
+    """On-demand Market Pulse macro brief over sectors, Treasury yields and
+    recent macro headlines (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import market_pulse
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    try:
+        return market_pulse.generate_pulse(owner, force=force)
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
 @app.get("/api/sectors/breadth")
 def api_sectors_breadth():
     """Per sector: how many of its US-listed companies over $2B are up and
