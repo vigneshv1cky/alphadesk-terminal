@@ -26,7 +26,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
             target="_blank"
             rel="noopener noreferrer"
             title={`${src.title}${src.at ? ` (${src.at})` : ""}`}
-            className="ml-1 inline-block text-label font-semibold text-accent-700 hover:underline"
+            className="ml-1 inline-block text-caption font-semibold text-accent-700 hover:underline"
           >
             [{src.label}]
           </a>
@@ -34,7 +34,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
           <span
             key={sid}
             title={`${src.title}${src.at ? ` (${src.at})` : ""}`}
-            className="ml-1 inline-block text-label font-medium text-muted-foreground"
+            className="ml-1 inline-block text-caption font-medium text-muted-foreground"
           >
             [{src.label}]
           </span>
@@ -96,14 +96,14 @@ export function CompanyBriefPanel({ symbol, span = 12 }: { symbol: string; span?
         </Btn>
       )}
     >
-      <div className="p-3.5 text-body">
+      <div className="p-3.5 text-emph">
         {gen.isError && (
-          <p className="mb-2 text-caption text-loss">
+          <p className="mb-2 text-body text-loss">
             Could not generate brief — {String((gen.error as Error)?.message ?? gen.error)}
           </p>
         )}
         {!brief ? (
-          <p className="text-caption text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             Click <span className="font-semibold text-foreground">Generate brief</span> to synthesize {symbol}&apos;s latest SEC filed financials, recent filings, Form 4 insider trades, analyst revisions and headlines into what changed, bull drivers and bear drivers.
           </p>
         ) : (
@@ -112,10 +112,10 @@ export function CompanyBriefPanel({ symbol, span = 12 }: { symbol: string; span?
 
             {brief.what_changed.length > 0 && (
               <div className="border-t border-row-rule pt-3">
-                <h3 className="mb-1.5 text-label font-semibold uppercase tracking-caps text-muted-foreground">
+                <h3 className="mb-1.5 text-caption font-semibold uppercase tracking-caps text-muted-foreground">
                   What changed recently
                 </h3>
-                <ul className="list-disc space-y-1.5 pl-4 text-body leading-[1.5] text-foreground">
+                <ul className="list-disc space-y-1.5 pl-4 text-emph leading-[1.5] text-foreground">
                   {brief.what_changed.map((b, i) => (
                     <li key={i}>
                       <span>{b.text}</span>
@@ -129,11 +129,11 @@ export function CompanyBriefPanel({ symbol, span = 12 }: { symbol: string; span?
             {(brief.bull_drivers.length > 0 || brief.bear_drivers.length > 0) && (
               <div className="grid grid-cols-1 gap-3 border-t border-row-rule pt-3 md:grid-cols-2">
                 <div className="rounded-md border border-gain/25 bg-gain/[0.04] p-3">
-                  <h3 className="mb-1.5 text-label font-semibold uppercase tracking-caps text-gain">
+                  <h3 className="mb-1.5 text-caption font-semibold uppercase tracking-caps text-gain">
                     Bull drivers
                   </h3>
                   {brief.bull_drivers.length > 0 ? (
-                    <ul className="list-disc space-y-1.5 pl-4 text-caption leading-[1.5] text-foreground">
+                    <ul className="list-disc space-y-1.5 pl-4 text-body leading-[1.5] text-foreground">
                       {brief.bull_drivers.map((b, i) => (
                         <li key={i}>
                           <span>{b.text}</span>
@@ -142,15 +142,15 @@ export function CompanyBriefPanel({ symbol, span = 12 }: { symbol: string; span?
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-caption text-muted-foreground">None highlighted in the available sources.</p>
+                    <p className="text-body text-muted-foreground">None highlighted in the available sources.</p>
                   )}
                 </div>
                 <div className="rounded-md border border-loss/25 bg-loss/[0.04] p-3">
-                  <h3 className="mb-1.5 text-label font-semibold uppercase tracking-caps text-loss">
+                  <h3 className="mb-1.5 text-caption font-semibold uppercase tracking-caps text-loss">
                     Bear drivers &amp; risks
                   </h3>
                   {brief.bear_drivers.length > 0 ? (
-                    <ul className="list-disc space-y-1.5 pl-4 text-caption leading-[1.5] text-foreground">
+                    <ul className="list-disc space-y-1.5 pl-4 text-body leading-[1.5] text-foreground">
                       {brief.bear_drivers.map((b, i) => (
                         <li key={i}>
                           <span>{b.text}</span>
@@ -159,7 +159,7 @@ export function CompanyBriefPanel({ symbol, span = 12 }: { symbol: string; span?
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-caption text-muted-foreground">None highlighted in the available sources.</p>
+                    <p className="text-body text-muted-foreground">None highlighted in the available sources.</p>
                   )}
                 </div>
               </div>

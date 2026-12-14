@@ -64,21 +64,21 @@ export function EarningsTranscriptPanel({ symbol, span = 6, scroll }: { symbol: 
   const activeKey = id ? `${symbol}:${id}` : ""
   const activeNote = activeKey ? notes[activeKey] : undefined
   const renderTakeaways = (t: TranscriptTakeaways) => (
-    <div className="mt-3 rounded-md border border-card-border bg-panel p-3 text-body">
-      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-label text-muted-foreground">
+    <div className="mt-3 rounded-md border border-card-border bg-panel p-3.5 text-body">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-caption text-muted-foreground">
         <span className="font-semibold text-foreground">Key takeaways</span>
         <span>AI summary · hover any bullet for its verbatim quote</span>
       </div>
-      <p className="leading-[1.55] text-foreground">{t.plain_english}</p>
+      <p className="text-emph leading-[1.6] text-foreground">{t.plain_english}</p>
       {([
         ["Guidance", t.guidance],
         ["Drivers", t.drivers],
         ["Risks & headwinds", t.risks],
         ["Q&A highlights", t.qa_highlights],
       ] as [string, { item: string; quote: string }[]][]).map(([heading, items]) => items.length > 0 ? (
-        <div key={heading} className="mt-2.5 border-t border-row-rule pt-2">
-          <div className="mb-1 text-label font-semibold text-muted-foreground">{heading}</div>
-          <ul className="list-disc space-y-1 pl-4 text-caption leading-[1.45] text-foreground">
+        <div key={heading} className="mt-3 border-t border-row-rule pt-2.5">
+          <div className="mb-1.5 text-caption font-semibold text-muted-foreground">{heading}</div>
+          <ul className="list-disc space-y-1.5 pl-4 text-body leading-[1.5] text-foreground">
             {items.map((row, idx) => (
               <li key={idx} title={`Verbatim in document: “${row.quote}”`}>{row.item}</li>
             ))}

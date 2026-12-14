@@ -58,26 +58,26 @@ export function ProfileExplainPanel({ symbol, span = 12 }: { symbol: string; spa
         </Btn>
       )}
     >
-      <div className="p-3.5 text-body">
+      <div className="p-3.5 text-emph">
         {gen.isError && (
-          <p className="mb-2 text-caption text-loss">
+          <p className="mb-2 text-body text-loss">
             Could not summarize business — {String((gen.error as Error)?.message ?? gen.error)}
           </p>
         )}
         {!brief ? (
-          <p className="text-caption text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             Click <span className="font-semibold text-foreground">Plain English</span> to turn {symbol}&apos;s latest SEC annual report into a jargon-free breakdown of how it makes money, its core segments and structural risks (cached per annual report).
           </p>
         ) : (
           <div className="space-y-3.5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-emph font-semibold text-foreground">{brief.one_liner}</p>
+              <p className="text-figure font-semibold text-foreground">{brief.one_liner}</p>
               {brief.filing_url && (
                 <a
                   href={brief.filing_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-label font-semibold text-accent-700 hover:underline"
+                  className="text-caption font-semibold text-accent-700 hover:underline"
                 >
                   Open {brief.filing_label}
                 </a>
@@ -89,16 +89,16 @@ export function ProfileExplainPanel({ symbol, span = 12 }: { symbol: string; spa
             )}
 
             {brief.quote && (
-              <p className="rounded border border-row-rule bg-panel/60 px-2.5 py-1.5 text-caption italic text-muted-foreground">
+              <p className="rounded border border-row-rule bg-panel/60 px-2.5 py-1.5 text-body italic text-muted-foreground">
                 &ldquo;{brief.quote}&rdquo;
-                <span className="ml-1.5 not-italic text-label text-gain">verified verbatim</span>
+                <span className="ml-1.5 not-italic text-caption text-gain">verified verbatim</span>
               </p>
             )}
 
             <div className="grid grid-cols-1 gap-3 border-t border-row-rule pt-3 md:grid-cols-2">
               {brief.segments.length > 0 && (
                 <div>
-                  <h3 className="mb-1.5 text-label font-semibold uppercase tracking-caps text-muted-foreground">
+                  <h3 className="mb-1.5 text-caption font-semibold uppercase tracking-caps text-muted-foreground">
                     Segments &amp; products
                   </h3>
                   <ul className="space-y-1.5">
@@ -112,7 +112,7 @@ export function ProfileExplainPanel({ symbol, span = 12 }: { symbol: string; spa
               )}
               {brief.key_risks.length > 0 && (
                 <div>
-                  <h3 className="mb-1.5 text-label font-semibold uppercase tracking-caps text-muted-foreground">
+                  <h3 className="mb-1.5 text-caption font-semibold uppercase tracking-caps text-muted-foreground">
                     Structural risks
                   </h3>
                   <ul className="space-y-1.5">

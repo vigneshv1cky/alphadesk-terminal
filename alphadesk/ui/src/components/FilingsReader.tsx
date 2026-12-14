@@ -192,28 +192,28 @@ export function FilingsReader({ rows, unavailable, groups, unlistedHidden, filte
         {explained[selKey] && (() => {
           const ex = explained[selKey]
           return (
-            <div className="rounded-md border border-card-border bg-panel p-3.5 text-body">
-              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-label text-muted-foreground">
+            <div className="rounded-md border border-card-border bg-panel p-4 text-body">
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-caption text-muted-foreground">
                 <span className="font-semibold text-foreground">Plain English &amp; dilution check</span>
                 <span>AI breakdown · hover any fact for its verbatim filing quote</span>
               </div>
               {ex.dilution.present && ex.dilution.summary && (
-                <div className="mb-2.5 rounded-sm border border-loss/40 bg-loss/10 px-2.5 py-2 text-caption text-foreground"
+                <div className="mb-3 rounded-sm border border-loss/40 bg-loss/10 px-3 py-2 text-body text-foreground"
                      title={ex.dilution.quote ? `Verbatim in filing: “${ex.dilution.quote}”` : undefined}>
                   <span className="font-semibold text-loss">Dilution / share-supply notice:</span>{" "}
                   {ex.dilution.summary}
                 </div>
               )}
-              <p className="leading-[1.55] text-foreground">{ex.plain_english}</p>
+              <p className="text-emph leading-[1.6] text-foreground">{ex.plain_english}</p>
               {ex.key_facts.length > 0 && (
-                <ul className="mt-2.5 list-disc space-y-1 pl-4 text-caption leading-[1.45] text-foreground">
+                <ul className="mt-3 list-disc space-y-1.5 pl-4 text-body leading-[1.5] text-foreground">
                   {ex.key_facts.map((k, i) => (
                     <li key={i} title={`Verbatim in filing: “${k.quote}”`}>{k.fact}</li>
                   ))}
                 </ul>
               )}
               {ex.jargon.length > 0 && (
-                <dl className="mt-2.5 space-y-1 border-t border-row-rule pt-2 text-caption">
+                <dl className="mt-3 space-y-1.5 border-t border-row-rule pt-2.5 text-body">
                   {ex.jargon.map(j => (
                     <div key={j.term} className="flex flex-wrap gap-x-1.5">
                       <dt className="font-semibold text-foreground">{j.term}:</dt>

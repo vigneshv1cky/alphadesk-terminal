@@ -29,7 +29,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
             target="_blank"
             rel="noopener noreferrer"
             title={`${src.title}${src.at ? ` (${src.at})` : ""}`}
-            className="ml-1 inline-block text-label font-semibold text-accent-700 hover:underline"
+            className="ml-1 inline-block text-caption font-semibold text-accent-700 hover:underline"
           >
             [{src.label}]
           </a>
@@ -37,7 +37,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
           <span
             key={sid}
             title={`${src.title}${src.at ? ` (${src.at})` : ""}`}
-            className="ml-1 inline-block text-label font-medium text-muted-foreground"
+            className="ml-1 inline-block text-caption font-medium text-muted-foreground"
           >
             [{src.label}]
           </span>
@@ -114,40 +114,40 @@ export function EarningsReactionPanel({
         </Btn>
       )}
     >
-      <div className="p-3.5 text-body">
+      <div className="p-3.5 text-emph">
         {gen.isError && (
-          <p className="mb-2 text-caption text-loss">
+          <p className="mb-2 text-body text-loss">
             Could not analyze release — {String((gen.error as Error)?.message ?? gen.error)}
           </p>
         )}
         {!brief ? (
-          <p className="text-caption text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             Click <span className="font-semibold text-foreground">Reaction &amp; guidance</span> to read {symbol}&apos;s latest SEC earnings release (Exhibit 99.1), compare headline figures to expectations, verify whether forward guidance was raised or cut, and explain the price reaction.
           </p>
         ) : (
           <div className="space-y-3.5">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-                <div className="text-label uppercase tracking-caps text-muted-foreground">EPS vs Est</div>
-                <div className={`mt-0.5 text-emph font-semibold ${verdictCls(brief.results_vs_expectations.eps_verdict)}`}>
+                <div className="text-caption uppercase tracking-caps text-muted-foreground">EPS vs Est</div>
+                <div className={`mt-0.5 text-figure font-semibold ${verdictCls(brief.results_vs_expectations.eps_verdict)}`}>
                   {brief.results_vs_expectations.eps_verdict}
                 </div>
               </div>
               <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-                <div className="text-label uppercase tracking-caps text-muted-foreground">Rev vs Est</div>
-                <div className={`mt-0.5 text-emph font-semibold ${verdictCls(brief.results_vs_expectations.revenue_verdict)}`}>
+                <div className="text-caption uppercase tracking-caps text-muted-foreground">Rev vs Est</div>
+                <div className={`mt-0.5 text-figure font-semibold ${verdictCls(brief.results_vs_expectations.revenue_verdict)}`}>
                   {brief.results_vs_expectations.revenue_verdict}
                 </div>
               </div>
               <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-                <div className="text-label uppercase tracking-caps text-muted-foreground">Guidance</div>
-                <div className={`mt-0.5 text-emph font-semibold ${verdictCls(brief.guidance.direction)}`}>
+                <div className="text-caption uppercase tracking-caps text-muted-foreground">Guidance</div>
+                <div className={`mt-0.5 text-figure font-semibold ${verdictCls(brief.guidance.direction)}`}>
                   {brief.guidance.direction}
                 </div>
               </div>
               <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-                <div className="text-label uppercase tracking-caps text-muted-foreground">Move</div>
-                <div className={`tnum mt-0.5 text-emph font-semibold ${
+                <div className="text-caption uppercase tracking-caps text-muted-foreground">Move</div>
+                <div className={`tnum mt-0.5 text-figure font-semibold ${
                   brief.move_pct == null ? "text-muted-foreground"
                     : brief.move_pct >= 0 ? "text-gain" : "text-loss"
                 }`}>
@@ -157,12 +157,12 @@ export function EarningsReactionPanel({
             </div>
 
             {brief.headline && (
-              <p className="text-emph font-semibold text-foreground">{brief.headline}</p>
+              <p className="text-figure font-semibold text-foreground">{brief.headline}</p>
             )}
             <p className="leading-[1.55] text-foreground">{brief.summary}</p>
 
             {brief.why_moved && (
-              <p className="rounded border border-row-rule bg-panel/40 px-3 py-2 text-body leading-[1.5] text-foreground">
+              <p className="rounded border border-row-rule bg-panel/40 px-3 py-2 text-emph leading-[1.5] text-foreground">
                 <span className="font-semibold text-muted-foreground">Why it moved: </span>
                 {brief.why_moved}
               </p>
@@ -171,7 +171,7 @@ export function EarningsReactionPanel({
             {(brief.guidance.summary || brief.guidance.quote) && (
               <div className="border-t border-row-rule pt-3">
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-label font-semibold uppercase tracking-caps text-muted-foreground">
+                  <h3 className="text-caption font-semibold uppercase tracking-caps text-muted-foreground">
                     Forward guidance ({brief.guidance.direction})
                   </h3>
                   {brief.guidance.filing_url && (
@@ -179,7 +179,7 @@ export function EarningsReactionPanel({
                       href={brief.guidance.filing_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-label font-semibold text-accent-700 hover:underline"
+                      className="text-caption font-semibold text-accent-700 hover:underline"
                     >
                       {brief.guidance.filing_label || "Open SEC filing"}
                     </a>
@@ -189,9 +189,9 @@ export function EarningsReactionPanel({
                   <p className="leading-[1.5] text-foreground">{brief.guidance.summary}</p>
                 )}
                 {brief.guidance.quote && (
-                  <p className="mt-1.5 rounded border border-row-rule bg-panel/60 px-2.5 py-1.5 text-caption italic text-muted-foreground">
+                  <p className="mt-1.5 rounded border border-row-rule bg-panel/60 px-2.5 py-1.5 text-body italic text-muted-foreground">
                     &ldquo;{brief.guidance.quote}&rdquo;
-                    <span className="ml-1.5 not-italic text-label text-gain">verified verbatim</span>
+                    <span className="ml-1.5 not-italic text-caption text-gain">verified verbatim</span>
                   </p>
                 )}
               </div>
@@ -199,7 +199,7 @@ export function EarningsReactionPanel({
 
             {brief.drivers.length > 0 && (
               <div className="border-t border-row-rule pt-3">
-                <h3 className="mb-1.5 text-label font-semibold uppercase tracking-caps text-muted-foreground">
+                <h3 className="mb-1.5 text-caption font-semibold uppercase tracking-caps text-muted-foreground">
                   Reaction drivers
                 </h3>
                 <ul className="space-y-1.5">

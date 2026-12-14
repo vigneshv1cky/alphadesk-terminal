@@ -57,22 +57,22 @@ export function MarketPulsePanel({ span = 12 }: { span?: number }) {
         </Btn>
       )}
     >
-      <div className="p-3.5 text-body">
+      <div className="p-3.5 text-emph">
         {gen.isError && (
-          <p className="mb-2 text-caption text-loss">
+          <p className="mb-2 text-body text-loss">
             Could not generate market pulse — {String((gen.error as Error)?.message ?? gen.error)}
           </p>
         )}
         {!pulse ? (
-          <p className="text-caption text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             Click <span className="font-semibold text-foreground">Generate pulse</span> to summarize today&apos;s leading and lagging sectors, Treasury yield moves and top macro headlines.
           </p>
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-emph font-bold tracking-tight text-foreground">{pulse.headline}</p>
+              <p className="text-figure font-bold tracking-tight text-foreground">{pulse.headline}</p>
               {(pulse.leading_sectors.length > 0 || pulse.lagging_sectors.length > 0) && (
-                <div className="flex flex-wrap items-center gap-1.5 text-label">
+                <div className="flex flex-wrap items-center gap-1.5 text-caption">
                   {pulse.leading_sectors.slice(0, 2).map(s => (
                     <button key={s.symbol} type="button" onClick={() => add(s.symbol)}
                             className="tnum rounded-xs border border-gain/30 bg-gain/10 px-1.5 py-0.5 font-semibold text-gain hover:border-gain">
@@ -90,7 +90,7 @@ export function MarketPulsePanel({ span = 12 }: { span?: number }) {
             </div>
             <p className="leading-[1.55] text-foreground">{pulse.overview}</p>
             {pulse.bullets.length > 0 && (
-              <ul className="list-disc space-y-1.5 border-t border-row-rule pt-2.5 pl-4 text-body leading-[1.5] text-foreground">
+              <ul className="list-disc space-y-1.5 border-t border-row-rule pt-2.5 pl-4 text-emph leading-[1.5] text-foreground">
                 {pulse.bullets.map((b, i) => (
                   <li key={i}>
                     <span>{b.text}</span>
@@ -100,12 +100,12 @@ export function MarketPulsePanel({ span = 12 }: { span?: number }) {
                       return src.url ? (
                         <a key={sid} href={src.url} target="_blank" rel="noopener noreferrer"
                            title={`${src.title}${src.at ? ` (${src.at})` : ""}`}
-                           className="ml-1 inline-block text-label font-semibold text-accent-700 hover:underline">
+                           className="ml-1 inline-block text-caption font-semibold text-accent-700 hover:underline">
                           [{src.label}]
                         </a>
                       ) : (
                         <span key={sid} title={src.title}
-                              className="ml-1 inline-block text-label font-medium text-muted-foreground">
+                              className="ml-1 inline-block text-caption font-medium text-muted-foreground">
                           [{src.label}]
                         </span>
                       )

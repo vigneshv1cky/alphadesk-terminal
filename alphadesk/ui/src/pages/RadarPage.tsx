@@ -386,9 +386,9 @@ export default function RadarPage() {
               )}
             >
               <div className="space-y-3 p-3">
-                <div className="rounded-md border border-card-border bg-panel p-3 text-caption">
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <span className="font-semibold text-foreground">Why {picked.symbol} is moving</span>
+                <div className="rounded-md border border-card-border bg-panel p-3.5 text-body">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-body font-semibold text-foreground">Why {picked.symbol} is moving</span>
                     {aiOn && (
                       <Btn size="sm" variant="strong" disabled={busy} onClick={() => void runWhy(picked)}>
                         <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
@@ -398,14 +398,14 @@ export default function RadarPage() {
                   </div>
                   {b ? (
                     <>
-                      <p className="text-body leading-[1.5] text-foreground">{b.summary}</p>
+                      <p className="text-emph leading-[1.55] text-foreground">{b.summary}</p>
                       {b.why_direction && (
-                        <p className="mt-1.5 rounded-sm bg-card px-2 py-1.5 text-caption leading-[1.45] text-muted-foreground">
+                        <p className="mt-2 rounded-sm bg-card px-2.5 py-2 text-body leading-[1.5] text-muted-foreground">
                           <span className="font-semibold text-foreground">Why this moves it:</span> {b.why_direction}
                         </p>
                       )}
                       {b.bullets.length > 0 && (
-                        <ul className="mt-2 list-disc space-y-1 pl-4 leading-[1.45] text-foreground">
+                        <ul className="mt-2.5 list-disc space-y-1.5 pl-4 text-body leading-[1.5] text-foreground">
                           {b.bullets.map((bl, idx) => (
                             <li key={idx}>
                               <span>{bl.text}</span>
@@ -415,11 +415,11 @@ export default function RadarPage() {
                                 return src.url ? (
                                   <a key={sid} href={src.url} target="_blank" rel="noopener noreferrer"
                                      title={`${src.title} (${src.at})`}
-                                     className="ml-1 inline-block text-label font-semibold text-accent-700 hover:underline">
+                                     className="ml-1 inline-block text-caption font-semibold text-accent-700 hover:underline">
                                     [{src.label}]
                                   </a>
                                 ) : (
-                                  <span key={sid} className="ml-1 text-label text-muted-foreground">[{src.label}]</span>
+                                  <span key={sid} className="ml-1 text-caption text-muted-foreground">[{src.label}]</span>
                                 )
                               })}
                             </li>
@@ -428,7 +428,7 @@ export default function RadarPage() {
                       )}
                     </>
                   ) : (
-                    <p className="text-muted-foreground">
+                    <p className="text-body text-muted-foreground">
                       {aiOn ? "Click Explain move to synthesize recent headlines, filings and live web news." : "Configure an AI key in server settings for on-demand catalyst briefs."}
                     </p>
                   )}

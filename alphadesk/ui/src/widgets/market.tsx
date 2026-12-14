@@ -181,24 +181,24 @@ export function EquityOverview() {
           </p>
         )}
         {activeBrief && (
-          <div className="mt-2.5 rounded-md border border-card-border bg-panel px-2.5 py-2 text-caption">
-            <div className="mb-1 flex items-center justify-between gap-2 text-label text-muted-foreground">
+          <div className="mt-2.5 rounded-md border border-card-border bg-panel px-3 py-2.5 text-body">
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-caption text-muted-foreground">
               <span className="font-semibold text-foreground">
                 Catalyst brief · {activeBrief.news_count} news · {activeBrief.filing_count} filings
               </span>
               <button type="button" aria-label="Close brief" onClick={() => setBrief(null)}
                       className="text-muted-foreground hover:text-foreground">
-                <X className="h-[12px] w-[12px]" aria-hidden="true" />
+                <X className="h-[13px] w-[13px]" aria-hidden="true" />
               </button>
             </div>
-            <p className="leading-[1.45] text-foreground">{activeBrief.summary}</p>
+            <p className="text-emph leading-[1.55] text-foreground">{activeBrief.summary}</p>
             {activeBrief.why_direction && (
-              <p className="mt-1.5 text-caption leading-[1.4] text-muted-foreground">
+              <p className="mt-2 text-body leading-[1.5] text-muted-foreground">
                 <span className="font-semibold text-foreground">Why this moves it:</span> {activeBrief.why_direction}
               </p>
             )}
             {activeBrief.bullets.length > 0 && (
-              <ul className="mt-1.5 list-disc space-y-1 pl-4 leading-[1.4] text-foreground">
+              <ul className="mt-2 list-disc space-y-1.5 pl-4 text-body leading-[1.5] text-foreground">
                 {activeBrief.bullets.map((b, i) => (
                   <li key={i}>
                     <span>{b.text}</span>{" "}
@@ -208,11 +208,11 @@ export function EquityOverview() {
                       return src.url ? (
                         <a key={sid} href={src.url} target="_blank" rel="noopener noreferrer"
                            title={`${src.title} (${src.at})`}
-                           className="ml-1 inline-block text-label font-semibold text-accent-700 hover:underline">
+                           className="ml-1 inline-block text-caption font-semibold text-accent-700 hover:underline">
                           [{src.label}]
                         </a>
                       ) : (
-                        <span key={sid} className="ml-1 text-label text-muted-foreground">[{src.label}]</span>
+                        <span key={sid} className="ml-1 text-caption text-muted-foreground">[{src.label}]</span>
                       )
                     })}
                   </li>

@@ -60,7 +60,7 @@ export function DocumentQA({
 
   return (
     <div className={`rounded-md border border-card-border bg-panel/70 p-3 ${className}`}>
-      <div className="mb-1.5 flex items-baseline justify-between gap-2 text-label text-muted-foreground">
+      <div className="mb-1.5 flex items-baseline justify-between gap-2 text-caption text-muted-foreground">
         <span className="font-semibold text-foreground">Ask about this document</span>
         <span>AI Q&amp;A · grounded in this text only</span>
       </div>
@@ -68,10 +68,10 @@ export function DocumentQA({
         <div className="mb-2.5 space-y-2.5">
           {turns.map((t, i) => (
             <div key={i} className="space-y-1 border-b border-row-rule pb-2 last:border-b-0 last:pb-0">
-              <p className="text-caption font-semibold text-foreground">{t.q}</p>
-              <p className="text-body leading-[1.5] text-foreground">{t.a}</p>
+              <p className="text-body font-semibold text-foreground">{t.q}</p>
+              <p className="text-emph leading-[1.5] text-foreground">{t.a}</p>
               {t.quotes.length > 0 && (
-                <ul className="space-y-0.5 pl-2.5 text-label text-muted-foreground">
+                <ul className="space-y-0.5 pl-2.5 text-caption text-muted-foreground">
                   {t.quotes.map((q, j) => (
                     <li key={j} className="border-l-2 border-card-rule pl-2 leading-[1.4]">“{q}”</li>
                   ))}
@@ -89,7 +89,7 @@ export function DocumentQA({
               type="button"
               disabled={ask.isPending}
               onClick={() => submit(s)}
-              className="rounded-sm border border-border bg-card px-2 py-0.5 text-label text-muted-foreground hover:border-foreground/40 hover:text-foreground disabled:opacity-50"
+              className="rounded-sm border border-border bg-card px-2 py-0.5 text-caption text-muted-foreground hover:border-foreground/40 hover:text-foreground disabled:opacity-50"
             >
               {s}
             </button>
@@ -106,7 +106,7 @@ export function DocumentQA({
           placeholder={placeholder}
           aria-label={placeholder}
           disabled={ask.isPending}
-          className={`${fieldCls} h-[28px] min-w-0 flex-1 text-caption`}
+          className={`${fieldCls} h-[28px] min-w-0 flex-1 text-body`}
         />
         <Btn type="submit" size="lg" variant="strong" disabled={ask.isPending || input.trim().length < 2}>
           <Send className="h-[11px] w-[11px]" aria-hidden="true" />
@@ -114,7 +114,7 @@ export function DocumentQA({
         </Btn>
       </form>
       {ask.isError && (
-        <p className="mt-1.5 text-caption text-loss">
+        <p className="mt-1.5 text-body text-loss">
           Could not answer — {String((ask.error as Error)?.message ?? ask.error)}
         </p>
       )}

@@ -27,7 +27,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
           <span
             key={sid}
             title={src.title}
-            className="ml-1 inline-block text-label font-medium text-muted-foreground"
+            className="ml-1 inline-block text-caption font-medium text-muted-foreground"
           >
             [{src.label}]
           </span>
@@ -101,14 +101,14 @@ export function OptionsExplainPanel({
         </Btn>
       )}
     >
-      <div className="p-3.5 text-body">
+      <div className="p-3.5 text-emph">
         {gen.isError && (
-          <p className="mb-2 text-caption text-loss">
+          <p className="mb-2 text-body text-loss">
             Could not explain options positioning — {String((gen.error as Error)?.message ?? gen.error)}
           </p>
         )}
         {!brief ? (
-          <p className="text-caption text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             Click <span className="font-semibold text-foreground">Explain positioning</span> to compute {symbol}&apos;s ATM straddle implied move, put/call ratios, largest call and put open-interest walls, ATM implied vs. 20-day realized volatility, and explain what this expiration is pricing.
           </p>
         ) : (
@@ -116,38 +116,38 @@ export function OptionsExplainPanel({
             {st && (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-                  <div className="text-label uppercase tracking-caps text-muted-foreground">Implied move</div>
-                  <div className="tnum mt-0.5 text-emph font-semibold text-foreground">
+                  <div className="text-caption uppercase tracking-caps text-muted-foreground">Implied move</div>
+                  <div className="tnum mt-0.5 text-figure font-semibold text-foreground">
                     {im ? `±${im.implied_move_pct.toFixed(1)}%` : "—"}
                   </div>
-                  <div className="text-label text-muted-foreground">
+                  <div className="text-caption text-muted-foreground">
                     {im ? `$${im.low_price.toFixed(2)}–$${im.high_price.toFixed(2)}` : st.expiry}
                   </div>
                 </div>
                 <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-                  <div className="text-label uppercase tracking-caps text-muted-foreground">Put / Call Vol</div>
-                  <div className="tnum mt-0.5 text-emph font-semibold text-foreground">
+                  <div className="text-caption uppercase tracking-caps text-muted-foreground">Put / Call Vol</div>
+                  <div className="tnum mt-0.5 text-figure font-semibold text-foreground">
                     {st.pc_volume_ratio != null ? st.pc_volume_ratio.toFixed(2) : "—"}
                   </div>
-                  <div className="tnum text-label text-muted-foreground">
+                  <div className="tnum text-caption text-muted-foreground">
                     P {compact(st.put_volume)} · C {compact(st.call_volume)}
                   </div>
                 </div>
                 <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-                  <div className="text-label uppercase tracking-caps text-muted-foreground">Call OI wall</div>
-                  <div className="tnum mt-0.5 text-emph font-semibold text-gain">
+                  <div className="text-caption uppercase tracking-caps text-muted-foreground">Call OI wall</div>
+                  <div className="tnum mt-0.5 text-figure font-semibold text-gain">
                     {st.call_wall ? `$${st.call_wall.strike.toFixed(0)}` : "—"}
                   </div>
-                  <div className="tnum text-label text-muted-foreground">
+                  <div className="tnum text-caption text-muted-foreground">
                     {st.call_wall ? `${compact(st.call_wall.oi)} OI` : "no OI"}
                   </div>
                 </div>
                 <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-                  <div className="text-label uppercase tracking-caps text-muted-foreground">Put OI wall</div>
-                  <div className="tnum mt-0.5 text-emph font-semibold text-loss">
+                  <div className="text-caption uppercase tracking-caps text-muted-foreground">Put OI wall</div>
+                  <div className="tnum mt-0.5 text-figure font-semibold text-loss">
                     {st.put_wall ? `$${st.put_wall.strike.toFixed(0)}` : "—"}
                   </div>
-                  <div className="tnum text-label text-muted-foreground">
+                  <div className="tnum text-caption text-muted-foreground">
                     {st.put_wall ? `${compact(st.put_wall.oi)} OI` : "no OI"}
                   </div>
                 </div>
@@ -168,7 +168,7 @@ export function OptionsExplainPanel({
             )}
 
             {brief.caveat && (
-              <p className="border-t border-row-rule pt-2 text-caption text-muted-foreground">
+              <p className="border-t border-row-rule pt-2 text-body text-muted-foreground">
                 {brief.caveat}
               </p>
             )}

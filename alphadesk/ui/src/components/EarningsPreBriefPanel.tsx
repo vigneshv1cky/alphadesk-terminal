@@ -40,7 +40,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
             target="_blank"
             rel="noopener noreferrer"
             title={`${src.title}${src.at ? ` (${src.at})` : ""}`}
-            className="ml-1 inline-block text-label font-semibold text-accent-700 hover:underline"
+            className="ml-1 inline-block text-caption font-semibold text-accent-700 hover:underline"
           >
             [{src.label}]
           </a>
@@ -48,7 +48,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
           <span
             key={sid}
             title={`${src.title}${src.at ? ` (${src.at})` : ""}`}
-            className="ml-1 inline-block text-label font-medium text-muted-foreground"
+            className="ml-1 inline-block text-caption font-medium text-muted-foreground"
           >
             [{src.label}]
           </span>
@@ -129,9 +129,9 @@ export function EarningsPreBriefPanel({
         </Btn>
       )}
     >
-      <div className="p-3.5 text-body">
+      <div className="p-3.5 text-emph">
         {gen.isError && (
-          <p className="mb-2 text-caption text-loss">
+          <p className="mb-2 text-body text-loss">
             Could not build pre-earnings brief — {String((gen.error as Error)?.message ?? gen.error)}
           </p>
         )}
@@ -139,23 +139,23 @@ export function EarningsPreBriefPanel({
         {(estEps != null || estRev != null || implied != null) && (
           <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-              <div className="text-label uppercase tracking-caps text-muted-foreground">Consensus EPS</div>
-              <div className="tnum mt-0.5 text-emph font-semibold text-foreground">{fmtEps(estEps)}</div>
+              <div className="text-caption uppercase tracking-caps text-muted-foreground">Consensus EPS</div>
+              <div className="tnum mt-0.5 text-figure font-semibold text-foreground">{fmtEps(estEps)}</div>
               {brief?.consensus?.analysts ? (
-                <div className="text-label text-muted-foreground">{brief.consensus.analysts} analysts</div>
+                <div className="text-caption text-muted-foreground">{brief.consensus.analysts} analysts</div>
               ) : null}
             </div>
             <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-              <div className="text-label uppercase tracking-caps text-muted-foreground">Consensus Rev</div>
-              <div className="tnum mt-0.5 text-emph font-semibold text-foreground">{fmtRev(estRev)}</div>
-              <div className="text-label text-muted-foreground">Wall Street forecast</div>
+              <div className="text-caption uppercase tracking-caps text-muted-foreground">Consensus Rev</div>
+              <div className="tnum mt-0.5 text-figure font-semibold text-foreground">{fmtRev(estRev)}</div>
+              <div className="text-caption text-muted-foreground">Wall Street forecast</div>
             </div>
             <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
-              <div className="text-label uppercase tracking-caps text-muted-foreground">Options implied</div>
-              <div className="tnum mt-0.5 text-emph font-semibold text-foreground">
+              <div className="text-caption uppercase tracking-caps text-muted-foreground">Options implied</div>
+              <div className="tnum mt-0.5 text-figure font-semibold text-foreground">
                 {implied ? `±${implied.implied_move_pct.toFixed(1)}%` : "—"}
               </div>
-              <div className="text-label text-muted-foreground">
+              <div className="text-caption text-muted-foreground">
                 {implied
                   ? `$${implied.low_price.toFixed(2)}–$${implied.high_price.toFixed(2)} by ${implied.expiry}`
                   : "Run brief to price ATM straddle"}
@@ -165,7 +165,7 @@ export function EarningsPreBriefPanel({
         )}
 
         {!brief ? (
-          <p className="text-caption text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             Click <span className="font-semibold text-foreground">Pre-earnings brief</span> to pull {symbol}&apos;s consensus expectations, options-implied move, management&apos;s verbatim prior-quarter guidance from SEC filings, and the key watchpoints for this release.
           </p>
         ) : (
@@ -175,7 +175,7 @@ export function EarningsPreBriefPanel({
             {brief.prior_guidance && (brief.prior_guidance.summary || brief.prior_guidance.quote) && (
               <div className="border-t border-row-rule pt-3">
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-label font-semibold uppercase tracking-caps text-muted-foreground">
+                  <h3 className="text-caption font-semibold uppercase tracking-caps text-muted-foreground">
                     Prior-quarter management guidance
                   </h3>
                   {brief.prior_guidance.filing_url && (
@@ -183,19 +183,19 @@ export function EarningsPreBriefPanel({
                       href={brief.prior_guidance.filing_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-label font-semibold text-accent-700 hover:underline"
+                      className="text-caption font-semibold text-accent-700 hover:underline"
                     >
                       {brief.prior_guidance.filing_label || "Open SEC filing"}
                     </a>
                   )}
                 </div>
                 {brief.prior_guidance.summary && (
-                  <p className="text-body leading-[1.5] text-foreground">{brief.prior_guidance.summary}</p>
+                  <p className="text-emph leading-[1.5] text-foreground">{brief.prior_guidance.summary}</p>
                 )}
                 {brief.prior_guidance.quote && (
-                  <p className="mt-1.5 rounded border border-row-rule bg-panel/60 px-2.5 py-1.5 text-caption italic text-muted-foreground">
+                  <p className="mt-1.5 rounded border border-row-rule bg-panel/60 px-2.5 py-1.5 text-body italic text-muted-foreground">
                     &ldquo;{brief.prior_guidance.quote}&rdquo;
-                    <span className="ml-1.5 not-italic text-label text-gain">verified verbatim</span>
+                    <span className="ml-1.5 not-italic text-caption text-gain">verified verbatim</span>
                   </p>
                 )}
               </div>
@@ -203,7 +203,7 @@ export function EarningsPreBriefPanel({
 
             {brief.watchpoints.length > 0 && (
               <div className="border-t border-row-rule pt-3">
-                <h3 className="mb-1.5 text-label font-semibold uppercase tracking-caps text-muted-foreground">
+                <h3 className="mb-1.5 text-caption font-semibold uppercase tracking-caps text-muted-foreground">
                   What to watch
                 </h3>
                 <ul className="space-y-1.5">
@@ -219,7 +219,7 @@ export function EarningsPreBriefPanel({
 
             {brief.risks.length > 0 && (
               <div className="border-t border-row-rule pt-3">
-                <h3 className="mb-1.5 text-label font-semibold uppercase tracking-caps text-muted-foreground">
+                <h3 className="mb-1.5 text-caption font-semibold uppercase tracking-caps text-muted-foreground">
                   Surprise triggers
                 </h3>
                 <ul className="space-y-1">
