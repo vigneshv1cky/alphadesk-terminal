@@ -12,6 +12,7 @@ import { MarketChart } from "@/widgets/chart"
 import { useBoardSymbols } from "@/lib/boardSymbols"
 import { normalize } from "@/lib/symbols"
 import { FiledQuarterPanel } from "@/components/FiledQuarterPanel"
+import { EarningsPreBriefPanel } from "@/components/EarningsPreBriefPanel"
 import { ReportingSoonTile } from "@/widgets/desk"
 
 /** The earnings hub (2026-09-14: the market-wide calendars — economic,
@@ -91,6 +92,12 @@ export default function EarningsPage() {
               <EarningsCalendar pickedRow={report} onPick={pickRow} />
             </Widget>
           ),
+        },
+        {
+          id: "prebrief", label: "Pre-earnings brief",
+          node: symbol
+            ? <EarningsPreBriefPanel symbol={symbol} row={report} span={12} />
+            : needPick("Pre-earnings brief"),
         },
         // The picked company's price, under the calendar (2026-09-18, the
         // reader's ask, then their default: calendar first, chart second).

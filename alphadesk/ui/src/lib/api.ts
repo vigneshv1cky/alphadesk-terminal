@@ -1542,6 +1542,37 @@ export interface CompanyBrief {
   cached?: boolean
 }
 
+export interface EarningsPreBriefImpliedMove {
+  expiry: string
+  strike: number
+  straddle: number
+  spot: number
+  implied_move_pct: number
+  low_price: number
+  high_price: number
+}
+
+export interface EarningsPreBrief {
+  symbol: string
+  report_date: string | null
+  session: string | null
+  consensus: { eps: number | null; revenue: number | null; analysts: number | null }
+  implied_move: EarningsPreBriefImpliedMove | null
+  setup_summary: string
+  prior_guidance: {
+    summary: string
+    quote: string
+    source_id: string
+    filing_url: string
+    filing_label: string
+  } | null
+  watchpoints: { topic: string; detail: string; source_ids: string[] }[]
+  risks: { text: string; source_ids: string[] }[]
+  sources: CompanyBriefSource[]
+  model?: string
+  cached?: boolean
+}
+
 export interface MarketPulse {
   headline: string
   overview: string
@@ -1795,6 +1826,28 @@ export const api = {
   marketPulseCached: () => get<{ pulse: MarketPulse | null }>("/api/market/pulse"),
   marketPulseGenerate: (force = false) =>
     post<MarketPulse>(`/api/market/pulse${force ? "?force=true" : ""}`, {}),
+  earningsPreBriefCached: (symbol: string) =>
+    get<{ brief: EarningsPreBrief | null }>(`/api/earnings/pre-brief/${encodeURIComponent(symbol)}`),
+  earningsPreBriefGenerate: (
+    symbol: string,
+    opts?: {
+      report_date?: string | null
+      session?: string | null
+      eps_estimate?: number | null
+      revenue_estimate?: number | null
+      force?: boolean
+    },
+  ) =>
+    post<EarningsPreBrief>(
+      `/api/earnings/pre-brief/${encodeURIComponent(symbol)}${opts?.force ? "?force=true" : ""}`,
+      {
+        report_date: opts?.report_date ?? null,
+        session: opts?.session ?? null,
+        eps_estimate: opts?.eps_estimate ?? null,
+        revenue_estimate: opts?.revenue_estimate ?? null,
+        force: Boolean(opts?.force),
+      },
+    ),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>
