@@ -10,6 +10,7 @@ import { useLiveQuotes } from "@/lib/liveQuotes"
 import { useSectorBreadth, useSectors } from "@/lib/queries"
 import { liveGroup } from "@/lib/sectorsLive"
 import { IndexMovers, TabStrip } from "@/widgets/market"
+import { MarketPulsePanel } from "@/components/MarketPulsePanel"
 
 /** The Sectors page (2026-09-15): how the market's parts are doing, from
  * the funds that trade them — the eleven S&P sector funds and a set of
@@ -398,6 +399,7 @@ export default function SectorsPage() {
     <ComposedBoard
       page="sectors"
       panels={[
+        { id: "market-pulse", label: "Market pulse", node: <MarketPulsePanel span={12} /> },
         { id: "market-etfs", label: "Market ETFs", node: <IndexMovers /> },
         { id: "rotation", label: "Sector rotation", node: <SectorRotation /> },
         { id: "heatmap", label: "Sector heatmap", node: <SectorHeatmap /> },
