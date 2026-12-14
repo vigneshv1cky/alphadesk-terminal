@@ -86,7 +86,7 @@ export function WeekAheadPanel({ span = 12 }: { span?: number }) {
         </Btn>
       )}
     >
-      <div className="p-3.5 text-emph">
+      <div className="p-3.5 text-body">
         {gen.isError && (
           <p className="mb-2 text-body text-loss">
             Could not build week-ahead brief — {String((gen.error as Error)?.message ?? gen.error)}
@@ -99,7 +99,7 @@ export function WeekAheadPanel({ span = 12 }: { span?: number }) {
         ) : (
           <div className="space-y-3.5">
             {brief.headline && (
-              <p className="text-figure font-semibold text-foreground">{brief.headline}</p>
+              <p className="text-emph font-semibold text-foreground">{brief.headline}</p>
             )}
             <p className="leading-[1.55] text-foreground">{brief.overview}</p>
 

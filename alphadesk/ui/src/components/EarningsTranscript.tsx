@@ -69,7 +69,7 @@ export function EarningsTranscriptPanel({ symbol, span = 6, scroll }: { symbol: 
         <span className="font-semibold text-foreground">Key takeaways</span>
         <span>AI summary · hover any bullet for its verbatim quote</span>
       </div>
-      <p className="text-emph leading-[1.6] text-foreground">{t.plain_english}</p>
+      <p className="text-body leading-[1.55] text-foreground">{t.plain_english}</p>
       {([
         ["Guidance", t.guidance],
         ["Drivers", t.drivers],

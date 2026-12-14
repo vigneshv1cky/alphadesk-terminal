@@ -69,7 +69,7 @@ export function DocumentQA({
           {turns.map((t, i) => (
             <div key={i} className="space-y-1 border-b border-row-rule pb-2 last:border-b-0 last:pb-0">
               <p className="text-body font-semibold text-foreground">{t.q}</p>
-              <p className="text-emph leading-[1.5] text-foreground">{t.a}</p>
+              <p className="text-body leading-[1.5] text-foreground">{t.a}</p>
               {t.quotes.length > 0 && (
                 <ul className="space-y-0.5 pl-2.5 text-caption text-muted-foreground">
                   {t.quotes.map((q, j) => (

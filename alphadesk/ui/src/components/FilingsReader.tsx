@@ -204,7 +204,7 @@ export function FilingsReader({ rows, unavailable, groups, unlistedHidden, filte
                   {ex.dilution.summary}
                 </div>
               )}
-              <p className="text-emph leading-[1.6] text-foreground">{ex.plain_english}</p>
+              <p className="text-body leading-[1.55] text-foreground">{ex.plain_english}</p>
               {ex.key_facts.length > 0 && (
                 <ul className="mt-3 list-disc space-y-1.5 pl-4 text-body leading-[1.5] text-foreground">
                   {ex.key_facts.map((k, i) => (

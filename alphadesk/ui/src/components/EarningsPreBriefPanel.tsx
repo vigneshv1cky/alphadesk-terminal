@@ -129,7 +129,7 @@ export function EarningsPreBriefPanel({
         </Btn>
       )}
     >
-      <div className="p-3.5 text-emph">
+      <div className="p-3.5 text-body">
         {gen.isError && (
           <p className="mb-2 text-body text-loss">
             Could not build pre-earnings brief — {String((gen.error as Error)?.message ?? gen.error)}
@@ -140,19 +140,19 @@ export function EarningsPreBriefPanel({
           <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
               <div className="text-caption uppercase tracking-caps text-muted-foreground">Consensus EPS</div>
-              <div className="tnum mt-0.5 text-figure font-semibold text-foreground">{fmtEps(estEps)}</div>
+              <div className="tnum mt-0.5 text-emph font-semibold text-foreground">{fmtEps(estEps)}</div>
               {brief?.consensus?.analysts ? (
                 <div className="text-caption text-muted-foreground">{brief.consensus.analysts} analysts</div>
               ) : null}
             </div>
             <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
               <div className="text-caption uppercase tracking-caps text-muted-foreground">Consensus Rev</div>
-              <div className="tnum mt-0.5 text-figure font-semibold text-foreground">{fmtRev(estRev)}</div>
+              <div className="tnum mt-0.5 text-emph font-semibold text-foreground">{fmtRev(estRev)}</div>
               <div className="text-caption text-muted-foreground">Wall Street forecast</div>
             </div>
             <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
               <div className="text-caption uppercase tracking-caps text-muted-foreground">Options implied</div>
-              <div className="tnum mt-0.5 text-figure font-semibold text-foreground">
+              <div className="tnum mt-0.5 text-emph font-semibold text-foreground">
                 {implied ? `±${implied.implied_move_pct.toFixed(1)}%` : "—"}
               </div>
               <div className="text-caption text-muted-foreground">
@@ -190,7 +190,7 @@ export function EarningsPreBriefPanel({
                   )}
                 </div>
                 {brief.prior_guidance.summary && (
-                  <p className="text-emph leading-[1.5] text-foreground">{brief.prior_guidance.summary}</p>
+                  <p className="text-body leading-[1.5] text-foreground">{brief.prior_guidance.summary}</p>
                 )}
                 {brief.prior_guidance.quote && (
                   <p className="mt-1.5 rounded border border-row-rule bg-panel/60 px-2.5 py-1.5 text-body italic text-muted-foreground">

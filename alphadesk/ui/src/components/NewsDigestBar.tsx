@@ -53,7 +53,7 @@ export function NewsDigestBar({
   if (!digest && !error) return null
 
   return (
-    <div className="border-b border-row-rule bg-panel/60 px-3.5 py-3 text-emph">
+    <div className="border-b border-row-rule bg-panel/60 px-3.5 py-3 text-body">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-caption font-semibold uppercase tracking-caps text-muted-foreground">
           {digest

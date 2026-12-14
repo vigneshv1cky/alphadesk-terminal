@@ -167,7 +167,7 @@ export function NewsReader({ article: listed, onBack }: {
                 <span className="font-semibold text-foreground">Plain English</span>
                 <span>AI explanation · verify against the original below</span>
               </div>
-              <p className="text-emph leading-[1.6] text-foreground">{ex.plain_english}</p>
+              <p className="text-body leading-[1.55] text-foreground">{ex.plain_english}</p>
               {ex.key_facts.length > 0 && (
                 <ul className="mt-2.5 list-disc space-y-1 pl-4 text-body leading-[1.5] text-foreground">
                   {ex.key_facts.map((f, i) => <li key={i}>{f}</li>)}

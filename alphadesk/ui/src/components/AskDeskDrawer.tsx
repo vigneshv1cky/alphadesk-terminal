@@ -175,7 +175,7 @@ export function AskDeskDrawer() {
           <div className="flex min-w-0 items-center gap-2">
             <Sparkles className="h-[14px] w-[14px] shrink-0 text-accent-700" aria-hidden="true" />
             <div className="min-w-0">
-              <div className="truncate text-emph font-semibold text-foreground">Ask AlphaDesk</div>
+              <div className="truncate text-body font-semibold text-foreground">Ask AlphaDesk</div>
               <div className="truncate text-caption text-muted-foreground">
                 {active ? `Active: ${active}` : "Market-wide"}
                 {board.length ? ` · Board: ${board.slice(0, 4).join(", ")}${board.length > 4 ? ` +${board.length - 4}` : ""}` : ""}
@@ -213,7 +213,7 @@ export function AskDeskDrawer() {
           </div>
         </div>
 
-        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5 text-emph">
+        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5 text-body">
           {turns.length === 0 ? (
             <div className="space-y-3">
               <p className="text-body leading-[1.5] text-muted-foreground">
@@ -240,8 +240,8 @@ export function AskDeskDrawer() {
               <div
                 key={t.id}
                 className={t.role === "user"
-                  ? "ml-8 rounded-md bg-foreground/10 px-3 py-2 text-emph text-foreground"
-                  : "space-y-2 rounded-md border border-row-rule bg-panel/40 px-3 py-2.5 text-emph"}
+                  ? "ml-8 rounded-md bg-foreground/10 px-3 py-2 text-body text-foreground"
+                  : "space-y-2 rounded-md border border-row-rule bg-panel/40 px-3 py-2.5 text-body"}
               >
                 <div className={`whitespace-pre-wrap leading-[1.55] ${t.error ? "text-loss" : "text-foreground"}`}>
                   {t.content}
@@ -315,7 +315,7 @@ export function AskDeskDrawer() {
             disabled={askMut.isPending}
             placeholder={active ? `Ask about ${active}, filings, insiders, options` : "Ask about any ticker, your board, or today's market"}
             aria-label="Ask AlphaDesk"
-            className="h-[32px] min-w-0 flex-1 rounded border border-border bg-card px-2.5 text-emph text-foreground outline-none placeholder:text-muted-foreground focus:border-foreground/50"
+            className="h-[32px] min-w-0 flex-1 rounded border border-border bg-card px-2.5 text-body text-foreground outline-none placeholder:text-muted-foreground focus:border-foreground/50"
           />
           <Btn type="submit" size="lg" variant="strong" disabled={!input.trim() || askMut.isPending}>
             <Send className="h-[12px] w-[12px]" aria-hidden="true" />

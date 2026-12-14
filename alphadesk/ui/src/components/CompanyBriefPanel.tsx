@@ -96,7 +96,7 @@ export function CompanyBriefPanel({ symbol, span = 12 }: { symbol: string; span?
         </Btn>
       )}
     >
-      <div className="p-3.5 text-emph">
+      <div className="p-3.5 text-body">
         {gen.isError && (
           <p className="mb-2 text-body text-loss">
             Could not generate brief — {String((gen.error as Error)?.message ?? gen.error)}
@@ -115,7 +115,7 @@ export function CompanyBriefPanel({ symbol, span = 12 }: { symbol: string; span?
                 <h3 className="mb-1.5 text-caption font-semibold uppercase tracking-caps text-muted-foreground">
                   What changed recently
                 </h3>
-                <ul className="list-disc space-y-1.5 pl-4 text-emph leading-[1.5] text-foreground">
+                <ul className="list-disc space-y-1.5 pl-4 text-body leading-[1.5] text-foreground">
                   {brief.what_changed.map((b, i) => (
                     <li key={i}>
                       <span>{b.text}</span>
