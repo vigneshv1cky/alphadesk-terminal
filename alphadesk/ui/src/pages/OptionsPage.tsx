@@ -6,6 +6,7 @@ import { Btn, Empty, Widget, btnCls, menuItemCls } from "@/components/terminal"
 import { Menu } from "@/components/ChartToolbar"
 import { cn } from "@/lib/utils"
 import { ComposedBoard } from "@/components/ComposedBoard"
+import { OptionsExplainPanel } from "@/components/OptionsExplainPanel"
 import { normalize } from "@/lib/symbols"
 import { DEFAULT_SYMBOL, useBoardSymbols } from "@/lib/boardSymbols"
 import { todayInEt } from "@/lib/earningsClock"
@@ -594,6 +595,8 @@ export default function OptionsPage() {
       page="options"
       before={scopeForm}
       panels={[
+        { id: "positioning", label: "Options positioning",
+          node: <OptionsExplainPanel symbol={symbol} expiry={active || null} span={12} /> },
         { id: "chain", label: "Options chain",
           node: noChain ? <Widget span={8} symbol={symbol} title="Options chain"><Empty>{noChain}</Empty></Widget> : (
             <Chain symbol={symbol} expiry={active} expiries={expiries} onExpiry={d => setParam({ expiry: d, contract: null })}
