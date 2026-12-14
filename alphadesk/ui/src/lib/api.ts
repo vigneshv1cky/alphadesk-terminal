@@ -1573,6 +1573,75 @@ export interface EarningsPreBrief {
   cached?: boolean
 }
 
+export interface BoardBrief {
+  symbols: string[]
+  headline: string
+  overview: string
+  by_symbol: {
+    symbol: string
+    price: number | null
+    change_pct: number | null
+    status: "Catalyst" | "Filing" | "Mover" | "Quiet"
+    detail: string
+    source_ids: string[]
+  }[]
+  sources: CompanyBriefSource[]
+  source_counts: { symbols: number; news: number; filings: number; insiders: number }
+  updated_at: string
+  model?: string
+  cached?: boolean
+}
+
+export interface OptionsExplain {
+  symbol: string
+  expiry: string
+  stats: {
+    expiry: string
+    spot: number | null
+    call_volume: number
+    put_volume: number
+    pc_volume_ratio: number | null
+    call_oi: number
+    put_oi: number
+    pc_oi_ratio: number | null
+    call_wall: { strike: number; oi: number } | null
+    put_wall: { strike: number; oi: number } | null
+    atm_iv_pct: number | null
+    realized_vol_20d_pct: number | null
+    implied_move: EarningsPreBriefImpliedMove | null
+  }
+  summary: string
+  bullets: { topic: string; detail: string; source_ids: string[] }[]
+  caveat: string
+  sources: CompanyBriefSource[]
+  model?: string
+  cached?: boolean
+}
+
+export interface ProfilePlainEnglish {
+  symbol: string
+  filing_label: string
+  filing_url: string
+  accession: string
+  one_liner: string
+  how_it_makes_money: string
+  segments: { name: string; detail: string }[]
+  key_risks: { risk: string; detail: string }[]
+  quote: string
+  model?: string
+  cached?: boolean
+}
+
+export interface NewsDigest {
+  label: string
+  article_count: number
+  overview: string
+  themes: { theme: string; detail: string; tickers: string[]; source_ids: string[] }[]
+  sources: CompanyBriefSource[]
+  model?: string
+  cached?: boolean
+}
+
 export interface MarketPulse {
   headline: string
   overview: string
@@ -1848,6 +1917,29 @@ export const api = {
         force: Boolean(opts?.force),
       },
     ),
+  boardBriefCached: (symbols: string[]) =>
+    get<{ brief: BoardBrief | null }>(`/api/portfolio/brief?symbols=${encodeURIComponent(symbols.join(","))}`),
+  boardBriefGenerate: (symbols: string[], force = false) =>
+    post<BoardBrief>(`/api/portfolio/brief${force ? "?force=true" : ""}`, { symbols, force }),
+  optionsExplainCached: (symbol: string, expiry?: string | null) =>
+    get<{ brief: OptionsExplain | null }>(
+      `/api/options/${encodeURIComponent(symbol)}/explain${expiry ? `?expiry=${encodeURIComponent(expiry)}` : ""}`,
+    ),
+  optionsExplainGenerate: (symbol: string, expiry?: string | null, force = false) =>
+    post<OptionsExplain>(
+      `/api/options/${encodeURIComponent(symbol)}/explain${force ? "?force=true" : ""}`,
+      { expiry: expiry ?? null, force },
+    ),
+  profilePlainEnglishCached: (symbol: string) =>
+    get<{ brief: ProfilePlainEnglish | null }>(`/api/company/${encodeURIComponent(symbol)}/plain-english`),
+  profilePlainEnglishGenerate: (symbol: string, force = false) =>
+    post<ProfilePlainEnglish>(`/api/company/${encodeURIComponent(symbol)}/plain-english${force ? "?force=true" : ""}`, {}),
+  newsDigest: (
+    articles: { article_id?: string; title: string; source?: string | null; published_at?: string | null; summary?: string | null; url?: string | null; tickers?: string[] }[],
+    label = "Market news",
+    force = false,
+  ) =>
+    post<NewsDigest>("/api/news/digest", { articles, label, force }),
   /** Older stories (published before `before`), or a search of everything
    * stored (`q`). */
   newsTerms: (q: string) =>

@@ -9,6 +9,7 @@ import { Empty, Flash, Widget } from "@/components/terminal"
 import { ComposedBoard } from "@/components/ComposedBoard"
 import { MarketChart } from "@/widgets/chart"
 import { SymbolNews } from "@/components/SymbolNews"
+import { BoardBriefPanel } from "@/components/BoardBriefPanel"
 import { ComparisonPanel } from "@/components/ComparisonPanel"
 import { ComparisonMetricsPanel, PricePerformancePanel, RelativePerformancePanel } from "@/components/Compare"
 
@@ -192,6 +193,8 @@ export default function PortfolioPage() {
     <ComposedBoard
       page="portfolio"
       panels={[
+        { id: "board-brief", label: "Board brief",
+          node: <BoardBriefPanel symbols={lineup} onPick={pick} span={12} /> },
         // THE CHART FIRST, THEN THE TABLE — the owner's own arrangement,
         // adopted as the page's default. Both at half width, so the pair sits
         // on one row.

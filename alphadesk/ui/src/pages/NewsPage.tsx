@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { QueryFailure } from "@/components/KeyPrompt"
 import { useSearchParams } from "react-router-dom"
-import { X } from "lucide-react"
+import { X, Sparkles } from "lucide-react"
 import { ComposedBoard } from "@/components/ComposedBoard"
 import { HeadlineTickers } from "@/components/HeadlineTickers"
+import { NewsDigestBar } from "@/components/NewsDigestBar"
 import { NewsFeedStatus } from "@/components/NewsFeedStatus"
 import { NewsReader } from "@/components/NewsReader"
-import { on, api, type NewsArticle } from "@/lib/api"
+import { on, api, type NewsArticle, type NewsDigest } from "@/lib/api"
 import { useBoardSymbols } from "@/lib/boardSymbols"
 import { boardStories } from "@/lib/newsSeen"
-import { useNews } from "@/lib/queries"
+import { useNews, useUserKeys } from "@/lib/queries"
 import { vendorLabel } from "@/lib/vendors"
 import { storyKind, KIND_LABEL, type StoryKind } from "@/lib/newsKind"
 import { Btn, Empty, fieldCls, Widget, btnCls } from "@/components/terminal"
@@ -18,7 +19,7 @@ import { useWindowedRows } from "@/lib/windowedRows"
 import { useReturnScroll } from "@/lib/scrollReturn"
 import { groupSimilarStories } from "@/lib/newsDedupe"
 import { matchesStory, taggedWith, tickersIn } from "@/lib/newsMatch"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 
 
 /** The news view — a reading list beside a reader.
@@ -323,6 +324,30 @@ export default function NewsPage() {
     next.delete("article")
     setParams(next, { replace: true })
   }
+  const { data: userKeys } = useUserKeys()
+  const aiOn = Boolean(userKeys?.ai_enabled)
+  const [digest, setDigest] = useState<NewsDigest | null>(null)
+  const digestMut = useMutation({
+    mutationFn: (force: boolean) => {
+      const label = needle.trim()
+        ? `News: ${needle.trim()}`
+        : kind ? KIND_LABEL[kind]
+        : onBoard ? "Board news"
+        : source ? source
+        : "Market news"
+      const batch = groups.slice(0, 45).map(g => ({
+        article_id: g.lead.article_id,
+        title: g.lead.title,
+        source: g.lead.source,
+        published_at: g.lead.published_at,
+        summary: g.lead.summary,
+        url: g.lead.url,
+        tickers: g.lead.tickers,
+      }))
+      return api.newsDigest(batch, label, force)
+    },
+    onSuccess: data => setDigest(data),
+  })
   const readingInList = oneColumn && open != null
   const rememberScroll = useReturnScroll({
     reading: readingInList,
@@ -437,6 +462,17 @@ export default function NewsPage() {
             {kinds.map(([k, n]) => <option key={k} value={k}>{`${KIND_LABEL[k]} · ${n}`}</option>)}
           </select>
         )}
+        {aiOn && shown.length > 0 && (
+          <Btn
+            size="sm"
+            variant={digest ? "default" : "strong"}
+            disabled={digestMut.isPending}
+            onClick={() => digestMut.mutate(Boolean(digest))}
+          >
+            <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
+            {digestMut.isPending ? "Digesting" : digest ? "Refresh digest" : "Digest feed"}
+          </Btn>
+        )}
         <span className="tnum ml-auto text-caption text-muted-foreground">
           {`${shown.length} / ${articles.length}`}
         </span>
@@ -449,6 +485,11 @@ export default function NewsPage() {
         {readingInList ? (
           <NewsReader article={open} onBack={closeStory} />
         ) : (<>
+        <NewsDigestBar
+          digest={digest}
+          error={digestMut.isError ? String((digestMut.error as Error)?.message ?? digestMut.error) : null}
+          onClose={() => { setDigest(null); digestMut.reset() }}
+        />
         {err && <QueryFailure error={error}>{err}</QueryFailure>}
         {!err && !data && <Empty>loading…</Empty>}
         {!err && data && shown.length === 0 && !(search && !search.rows) && (

@@ -652,6 +652,130 @@ def api_company_brief_generate(symbol: str, force: bool = False):
         raise HTTPException(503, str(exc)) from None
 
 
+@app.get("/api/portfolio/brief")
+def api_portfolio_brief_cached(symbols: str = ""):
+    """Zero-AI cache check for the board brief."""
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import board_brief
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    syms = [s.strip() for s in symbols.split(",") if s.strip()]
+    return {"brief": board_brief.cached_board_brief(syms, owner)}
+
+
+@app.post("/api/portfolio/brief")
+def api_portfolio_brief_generate(body: dict | None = None, force: bool = False):
+    """On-demand board brief across the reader's watchlist chips (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import board_brief
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    payload = body if isinstance(body, dict) else {}
+    syms = payload.get("symbols") if isinstance(payload.get("symbols"), list) else []
+    try:
+        return board_brief.generate_board_brief(syms, owner, force=bool(force or payload.get("force")))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
+@app.get("/api/options/{symbol}/explain")
+def api_options_explain_cached(symbol: str, expiry: str | None = None):
+    """Zero-AI cache check for the options positioning explainer."""
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import options_explain
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    return {"brief": options_explain.cached_options_explain(sym, owner, expiry=expiry)}
+
+
+@app.post("/api/options/{symbol}/explain")
+def api_options_explain_generate(symbol: str, body: dict | None = None, force: bool = False):
+    """On-demand options positioning explainer (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import options_explain
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    payload = body if isinstance(body, dict) else {}
+    exp = str(payload.get("expiry") or "").strip()[:10] or None
+    try:
+        return options_explain.explain_options(sym, owner, expiry=exp, force=bool(force or payload.get("force")))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
+@app.get("/api/company/{symbol}/plain-english")
+def api_profile_explain_cached(symbol: str):
+    """Zero-AI cache check for Business in plain English."""
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import profile_explain
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    return {"brief": profile_explain.cached_profile_explain(sym, owner)}
+
+
+@app.post("/api/company/{symbol}/plain-english")
+def api_profile_explain_generate(symbol: str, force: bool = False):
+    """On-demand 10-K Business in plain English tear sheet (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import profile_explain
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=")[:14]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    try:
+        return profile_explain.explain_profile(sym, owner, force=force)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
+@app.post("/api/news/digest")
+def api_news_digest(body: dict):
+    """On-demand news feed / basket digest (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import news_digest
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    payload = body if isinstance(body, dict) else {}
+    arts = payload.get("articles") if isinstance(payload.get("articles"), list) else []
+    try:
+        return news_digest.digest_news(
+            arts, owner,
+            label=str(payload.get("label") or "Market news"),
+            force=bool(payload.get("force")),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
 @app.post("/api/ai/ask-document")
 def api_ai_ask_document(body: dict):
     """On-demand follow-up Q&A scoped strictly to the open News article,

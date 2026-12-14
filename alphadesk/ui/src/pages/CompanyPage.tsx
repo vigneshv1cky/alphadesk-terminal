@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from "react-router-dom"
 import { ComposedBoard } from "@/components/ComposedBoard"
+import { ProfileExplainPanel } from "@/components/ProfileExplainPanel"
 import { Empty, Stat, Table, TD, TH, THead, TR, Widget } from "@/components/terminal"
 import { DEFAULT_SYMBOL } from "@/lib/boardSymbols"
 import { useCompany } from "@/lib/queries"
@@ -388,6 +389,10 @@ export default function CompanyPage() {
       panels={[
         { id: "identity", label: "Identity",
           node: isFund ? <FundIdentity c={data} /> : <Identity c={data} /> },
+        ...(!isFund ? [
+          { id: "plain-english", label: "Business in plain English",
+            node: <ProfileExplainPanel symbol={symbol} span={12} /> },
+        ] : []),
         // A fund is what it holds: the positions and the breakdown sit
         // where a company's business description would.
         ...(isFund ? [
