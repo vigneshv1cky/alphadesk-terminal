@@ -231,6 +231,17 @@ _EXCERPT_FORMS = frozenset({"6-K", "8-K", "424B5", "S-1", "S-3", "F-1", "F-3", "
 _EXCERPT_ANCHOR = re.compile(r"(?:\[EXHIBIT|EXPLANATORY NOTE|Item\s+\d+\.\d+|PRESS RELEASE|HIGHLIGHTS)", re.I)
 
 
+def _prev_trading_day(d) -> Any:
+    """Previous weekday trading day (Monday -> Friday, Sunday -> Friday,
+    Saturday -> Friday, Tue-Fri -> yesterday). Pure."""
+    wd = d.weekday()
+    if wd == 0:
+        return d - timedelta(days=3)
+    if wd == 6:
+        return d - timedelta(days=2)
+    return d - timedelta(days=1)
+
+
 def _clean_company_query(name: str, sym: str) -> str:
     """Strip share-class and legal boilerplate so web search actually matches
     (e.g. 'Tantech Holdings Ltd. Class A Common Shares' -> 'Tantech Holdings'). Pure."""
@@ -397,8 +408,14 @@ def why_moving(
         raise ValueError("symbol required")
 
     now = datetime.now(timezone.utc)
+    from alphadesk.config import now_et
+    prev_tday = _prev_trading_day(now_et().date())
     since_16h = now - timedelta(hours=16)
-    since_24h = now - timedelta(hours=24)
+    # Trading-day-aware freshness (2026-12-14, caught on RPGL Monday Dec 14):
+    # on a Monday, Friday's press release or Form 6-K is 1 trading session ago
+    # (not "stale earlier news"), so include from previous trading day's start.
+    prev_tday_utc = datetime(prev_tday.year, prev_tday.month, prev_tday.day, 0, 0, tzinfo=timezone.utc)
+    since_24h = min(now - timedelta(hours=24), prev_tday_utc)
     since_72h = now - timedelta(hours=NEWS_HOURS)
     since_7d = now - timedelta(days=WIDE_NEWS_DAYS)
     since_30d = now - timedelta(days=30)
@@ -407,7 +424,7 @@ def why_moving(
     news_cutoff = since_72h.isoformat()
     wide_cutoff = since_7d.isoformat()
     filing_cutoff = (now.date() - timedelta(days=FILING_DAYS)).isoformat()
-    filing_fresh_day = (now.date() - timedelta(days=1)).isoformat()
+    filing_fresh_day = prev_tday.isoformat()
 
     # Fast in-memory company/fund name (zero network round-trip; live quote
     # HTTP calls previously added 0.5-2s before the 0.7s model even ran).
@@ -549,10 +566,11 @@ def why_moving(
         else "down" if (kind == "loser" or (isinstance(change_pct, (int, float)) and change_pct < 0))
         else "flat"
     )
-    fp_parts: list[str] = ["v6", sym, asset_kind, dir_tag, str(halt_code or "")]
+    fp_parts: list[str] = ["v7", sym, asset_kind, dir_tag, str(halt_code or "")]
 
     # [P1] Real price & volume context (5-session prior move, relative volume,
-    # 20-day range) so a no-news rebound after a -57% crash is explained plainly.
+    # 20-day range). Deliberately omits the delayed daily bar close so the brief
+    # never contradicts the live quote price shown right above it.
     pctx = _price_context(owner, sym) if asset_kind == "equity" else None
     if pctx:
         sources_map["P1"] = {
@@ -564,7 +582,7 @@ def why_moving(
             p_parts.append(f"prior 5-session move before latest session: {pctx['prior_5d_pct']:+.1f}%")
         if pctx.get("rel_vol") is not None:
             p_parts.append(f"latest volume: {pctx['rel_vol']:.2f}x 20-day average")
-        p_parts.append(f"20-day range: ${pctx['low_20d']:.2f}–${pctx['high_20d']:.2f} (latest ${pctx['latest_close']:.2f})")
+        p_parts.append(f"20-day range: ${pctx['low_20d']:.2f}–${pctx['high_20d']:.2f}")
         prompt_lines.append("[P1] PRICE & VOLUME CONTEXT: " + "; ".join(p_parts))
         fp_parts.append(f"p:{pctx.get('prior_5d_pct')}:{pctx.get('rel_vol')}")
 

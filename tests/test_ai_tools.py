@@ -721,3 +721,10 @@ def test_why_moving_reads_recent_6k_even_with_multiple_news_stories(tmp_path, mo
     assert excerpt_urls == ["https://www.sec.gov/Archives/edgar/data/1912884/0001/rpgl6k.htm"]
     assert "AI Business Initiative" in res["summary"]
 
+    # Trading-day freshness helper: Monday -> Friday, Sunday -> Friday, Wed -> Tue
+    from datetime import date
+    assert mover_brief._prev_trading_day(date(2026, 12, 14)) == date(2026, 12, 11)
+    assert mover_brief._prev_trading_day(date(2026, 12, 13)) == date(2026, 12, 11)
+    assert mover_brief._prev_trading_day(date(2026, 12, 12)) == date(2026, 12, 11)
+    assert mover_brief._prev_trading_day(date(2026, 12, 16)) == date(2026, 12, 15)
+
