@@ -776,6 +776,33 @@ def api_news_digest(body: dict):
         raise HTTPException(503, str(exc)) from None
 
 
+@app.post("/api/ai/ask")
+def api_ai_ask(body: dict):
+    """Ask AlphaDesk: fast, read-only ad-hoc Q&A pre-fetched from live quotes,
+    SEC XBRL, filings, Form 4 insiders, options, consensus and news (2026-12-13)."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import ask_desk
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    b = body if isinstance(body, dict) else {}
+    try:
+        return ask_desk.ask(
+            question=str(b.get("question") or ""),
+            owner=owner,
+            symbol=str(b.get("symbol") or "").strip()[:16] or None,
+            board=b.get("board") if isinstance(b.get("board"), list) else None,
+            page=str(b.get("page") or "").strip()[:40] or None,
+            history=b.get("history") if isinstance(b.get("history"), list) else None,
+            deep=bool(b.get("deep")),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ai_client.AIError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
 @app.post("/api/ai/ask-document")
 def api_ai_ask_document(body: dict):
     """On-demand follow-up Q&A scoped strictly to the open News article,

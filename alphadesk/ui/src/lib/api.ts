@@ -1685,6 +1685,16 @@ export interface WeekAheadBrief {
   cached?: boolean
 }
 
+export interface AskDeskAnswer {
+  answer: string
+  symbols: string[]
+  intents: string[]
+  sources: CompanyBriefSource[]
+  followups: string[]
+  model?: string
+  elapsed_ms?: number
+}
+
 export interface MarketPulse {
   headline: string
   overview: string
@@ -1930,6 +1940,14 @@ export const api = {
     post<TranscriptTakeaways>(`/api/transcripts/${encodeURIComponent(symbol)}/takeaways`, { id }),
   askDocument: (body: DocumentQAPayload) =>
     post<DocumentQAAnswer>("/api/ai/ask-document", body),
+  askDesk: (body: {
+    question: string
+    symbol?: string | null
+    board?: string[]
+    page?: string
+    history?: { role: "user" | "assistant"; content: string }[]
+    deep?: boolean
+  }) => post<AskDeskAnswer>("/api/ai/ask", body),
   radar: (top = 12) => get<RadarSnapshot>(`/api/radar?top=${top}`),
   companyBriefCached: (symbol: string) =>
     get<{ brief: CompanyBrief | null }>(`/api/symbol/${encodeURIComponent(symbol)}/company-brief`),

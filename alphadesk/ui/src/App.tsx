@@ -5,6 +5,7 @@ import { api } from "@/lib/api"
 import { useTheme } from "@/lib/theme"
 import { useNarrowViewport } from "@/lib/viewport"
 import { CommandPalette } from "@/components/CommandPalette"
+import { AskDeskDrawer, AskHeaderButton } from "@/components/AskDeskDrawer"
 import { LandingPage } from "@/components/LandingPage"
 import { OPEN_MENU_EVENT, Sidebar } from "@/components/Sidebar"
 import { SymbolStrip } from "@/components/SymbolStrip"
@@ -249,6 +250,7 @@ function Shell({ userEmail }: { userEmail?: string | null }) {
           {/* No "Live data" mark or news-age readout (2026-09-18, the owner's
               call before going live): the terminal is always live, and the
               news list dates its own stories. */}
+          <AskHeaderButton />
           <button
             type="button"
             title="Find a page or a symbol"
@@ -296,6 +298,7 @@ function Shell({ userEmail }: { userEmail?: string | null }) {
         </div>
       </header>
       <CommandPalette />
+      <AskDeskDrawer />
       {/* On a phone the symbol strip keeps its band under the bar: a static
           chip row that scopes the board. Everywhere else it is in the bar. */}
       {phone && <SymbolStrip />}
