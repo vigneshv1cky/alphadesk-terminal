@@ -57,7 +57,7 @@ export function MarketPulsePanel({ span = 12 }: { span?: number }) {
         </Btn>
       )}
     >
-      <div className="p-3.5 text-emph">
+      <div className="p-3.5 text-body">
         {gen.isError && (
           <p className="mb-2 text-body text-loss">
             Could not generate market pulse — {String((gen.error as Error)?.message ?? gen.error)}
@@ -70,7 +70,7 @@ export function MarketPulsePanel({ span = 12 }: { span?: number }) {
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-figure font-bold tracking-tight text-foreground">{pulse.headline}</p>
+              <p className="text-emph font-bold tracking-tight text-foreground">{pulse.headline}</p>
               {(pulse.leading_sectors.length > 0 || pulse.lagging_sectors.length > 0) && (
                 <div className="flex flex-wrap items-center gap-1.5 text-caption">
                   {pulse.leading_sectors.slice(0, 2).map(s => (
@@ -90,7 +90,7 @@ export function MarketPulsePanel({ span = 12 }: { span?: number }) {
             </div>
             <p className="leading-[1.55] text-foreground">{pulse.overview}</p>
             {pulse.bullets.length > 0 && (
-              <ul className="list-disc space-y-1.5 border-t border-row-rule pt-2.5 pl-4 text-emph leading-[1.5] text-foreground">
+              <ul className="list-disc space-y-1.5 border-t border-row-rule pt-2.5 pl-4 text-body leading-[1.5] text-foreground">
                 {pulse.bullets.map((b, i) => (
                   <li key={i}>
                     <span>{b.text}</span>

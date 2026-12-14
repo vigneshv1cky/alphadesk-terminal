@@ -191,7 +191,7 @@ export function EquityOverview() {
                 <X className="h-[13px] w-[13px]" aria-hidden="true" />
               </button>
             </div>
-            <p className="text-emph leading-[1.55] text-foreground">{activeBrief.summary}</p>
+            <p className="text-body leading-[1.55] text-foreground">{activeBrief.summary}</p>
             {activeBrief.why_direction && (
               <p className="mt-2 text-body leading-[1.5] text-muted-foreground">
                 <span className="font-semibold text-foreground">Why this moves it:</span> {activeBrief.why_direction}

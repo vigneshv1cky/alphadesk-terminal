@@ -101,7 +101,7 @@ export function OptionsExplainPanel({
         </Btn>
       )}
     >
-      <div className="p-3.5 text-emph">
+      <div className="p-3.5 text-body">
         {gen.isError && (
           <p className="mb-2 text-body text-loss">
             Could not explain options positioning — {String((gen.error as Error)?.message ?? gen.error)}
@@ -117,7 +117,7 @@ export function OptionsExplainPanel({
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
                   <div className="text-caption uppercase tracking-caps text-muted-foreground">Implied move</div>
-                  <div className="tnum mt-0.5 text-figure font-semibold text-foreground">
+                  <div className="tnum mt-0.5 text-emph font-semibold text-foreground">
                     {im ? `±${im.implied_move_pct.toFixed(1)}%` : "—"}
                   </div>
                   <div className="text-caption text-muted-foreground">
@@ -126,7 +126,7 @@ export function OptionsExplainPanel({
                 </div>
                 <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
                   <div className="text-caption uppercase tracking-caps text-muted-foreground">Put / Call Vol</div>
-                  <div className="tnum mt-0.5 text-figure font-semibold text-foreground">
+                  <div className="tnum mt-0.5 text-emph font-semibold text-foreground">
                     {st.pc_volume_ratio != null ? st.pc_volume_ratio.toFixed(2) : "—"}
                   </div>
                   <div className="tnum text-caption text-muted-foreground">
@@ -135,7 +135,7 @@ export function OptionsExplainPanel({
                 </div>
                 <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
                   <div className="text-caption uppercase tracking-caps text-muted-foreground">Call OI wall</div>
-                  <div className="tnum mt-0.5 text-figure font-semibold text-gain">
+                  <div className="tnum mt-0.5 text-emph font-semibold text-gain">
                     {st.call_wall ? `$${st.call_wall.strike.toFixed(0)}` : "—"}
                   </div>
                   <div className="tnum text-caption text-muted-foreground">
@@ -144,7 +144,7 @@ export function OptionsExplainPanel({
                 </div>
                 <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
                   <div className="text-caption uppercase tracking-caps text-muted-foreground">Put OI wall</div>
-                  <div className="tnum mt-0.5 text-figure font-semibold text-loss">
+                  <div className="tnum mt-0.5 text-emph font-semibold text-loss">
                     {st.put_wall ? `$${st.put_wall.strike.toFixed(0)}` : "—"}
                   </div>
                   <div className="tnum text-caption text-muted-foreground">

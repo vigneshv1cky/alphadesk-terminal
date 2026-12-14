@@ -58,7 +58,7 @@ export function ProfileExplainPanel({ symbol, span = 12 }: { symbol: string; spa
         </Btn>
       )}
     >
-      <div className="p-3.5 text-emph">
+      <div className="p-3.5 text-body">
         {gen.isError && (
           <p className="mb-2 text-body text-loss">
             Could not summarize business — {String((gen.error as Error)?.message ?? gen.error)}
@@ -71,7 +71,7 @@ export function ProfileExplainPanel({ symbol, span = 12 }: { symbol: string; spa
         ) : (
           <div className="space-y-3.5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-figure font-semibold text-foreground">{brief.one_liner}</p>
+              <p className="text-emph font-semibold text-foreground">{brief.one_liner}</p>
               {brief.filing_url && (
                 <a
                   href={brief.filing_url}

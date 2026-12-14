@@ -114,7 +114,7 @@ export function EarningsReactionPanel({
         </Btn>
       )}
     >
-      <div className="p-3.5 text-emph">
+      <div className="p-3.5 text-body">
         {gen.isError && (
           <p className="mb-2 text-body text-loss">
             Could not analyze release — {String((gen.error as Error)?.message ?? gen.error)}
@@ -129,25 +129,25 @@ export function EarningsReactionPanel({
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
                 <div className="text-caption uppercase tracking-caps text-muted-foreground">EPS vs Est</div>
-                <div className={`mt-0.5 text-figure font-semibold ${verdictCls(brief.results_vs_expectations.eps_verdict)}`}>
+                <div className={`mt-0.5 text-emph font-semibold ${verdictCls(brief.results_vs_expectations.eps_verdict)}`}>
                   {brief.results_vs_expectations.eps_verdict}
                 </div>
               </div>
               <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
                 <div className="text-caption uppercase tracking-caps text-muted-foreground">Rev vs Est</div>
-                <div className={`mt-0.5 text-figure font-semibold ${verdictCls(brief.results_vs_expectations.revenue_verdict)}`}>
+                <div className={`mt-0.5 text-emph font-semibold ${verdictCls(brief.results_vs_expectations.revenue_verdict)}`}>
                   {brief.results_vs_expectations.revenue_verdict}
                 </div>
               </div>
               <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
                 <div className="text-caption uppercase tracking-caps text-muted-foreground">Guidance</div>
-                <div className={`mt-0.5 text-figure font-semibold ${verdictCls(brief.guidance.direction)}`}>
+                <div className={`mt-0.5 text-emph font-semibold ${verdictCls(brief.guidance.direction)}`}>
                   {brief.guidance.direction}
                 </div>
               </div>
               <div className="rounded border border-row-rule bg-panel/50 px-2.5 py-2">
                 <div className="text-caption uppercase tracking-caps text-muted-foreground">Move</div>
-                <div className={`tnum mt-0.5 text-figure font-semibold ${
+                <div className={`tnum mt-0.5 text-emph font-semibold ${
                   brief.move_pct == null ? "text-muted-foreground"
                     : brief.move_pct >= 0 ? "text-gain" : "text-loss"
                 }`}>
@@ -157,12 +157,12 @@ export function EarningsReactionPanel({
             </div>
 
             {brief.headline && (
-              <p className="text-figure font-semibold text-foreground">{brief.headline}</p>
+              <p className="text-emph font-semibold text-foreground">{brief.headline}</p>
             )}
             <p className="leading-[1.55] text-foreground">{brief.summary}</p>
 
             {brief.why_moved && (
-              <p className="rounded border border-row-rule bg-panel/40 px-3 py-2 text-emph leading-[1.5] text-foreground">
+              <p className="rounded border border-row-rule bg-panel/40 px-3 py-2 text-body leading-[1.5] text-foreground">
                 <span className="font-semibold text-muted-foreground">Why it moved: </span>
                 {brief.why_moved}
               </p>
