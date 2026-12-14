@@ -518,7 +518,7 @@ def test_mover_brief_freshness_trigger_and_price_context(store, monkeypatch):
     monkeypatch.setenv("ALPHADESK_AI_API_KEY", "oc_sk_test_1234567890")
     mover_brief._bar_memo.clear()
     uid = store.ensure_local_user()
-    old_iso = (datetime.now(timezone.utc) - timedelta(hours=40)).isoformat()
+    old_iso = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
     store.save_articles([{
         "id": "mei-old", "title": "Methode plunges after Q2 loss",
         "summary": "Stock dropped 57% to $4.33.", "source": "Reuters",
