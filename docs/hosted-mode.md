@@ -146,3 +146,13 @@ retired from the schema, deliberately.
   account deletion.
 - **2026-09-19** — search by meaning with a self-hosted embedding model, and
   owners' panels kept warm.
+- **2026-10-03** — single-operator server (`ALPHADESK_LOGIN_EMAIL` +
+  `ALPHADESK_LOGIN_PASSWORD_HASH`); Google/GitHub SSO, billing and the admin
+  page removed.
+- **2026-12-12** — server-locked vendor keys (`ALPHADESK_KEYS_FROM_SETTINGS=on`
+  and `ALPHADESK_SOURCES_ON`), making the Account page read-only in production.
+- **2026-12-13** — slim Docker image (`LOCAL_EMBEDDINGS=0`) and 1 vCPU / 2 GiB
+  Cloud Run sizing (`ALPHADESK_SEMANTIC_SEARCH=off`); optional on-demand,
+  cached, citation-verified AI briefs (`ALPHADESK_AI_API_KEY`) across Markets,
+  Radar, News, Filings, Earnings, Analysis, Sectors, Portfolio, Options,
+  Profile and Calendars.

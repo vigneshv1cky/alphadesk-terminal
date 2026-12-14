@@ -191,44 +191,21 @@ Other ways to run it, serving other people, and every setting are under
 |---|---|
 | A **consumption terminal**: it fetches, checks and presents market information | A trading system — there is no order routing, position state or broker integration |
 | An **integration platform**: every vendor figure runs on the reader's own key | An aggregator — the server holds no vendor keys and never shares one reader's data with another |
-| A **presenter of records**: filings, statements, stories and prices, shown whole with their source | A summariser — no model writes, paraphrases or scores anything here |
+| A **presenter of records**: filings, statements, stories and prices stay primary, shown whole with their source | A trading advisor — no buy/sell/hold calls, stock scoring or watchlist ranking |
+| **Optional on-demand AI briefs**: when configured with your own AI key, explains news, SEC filings, movers, earnings expectations/reactions, options positioning, 10-K businesses and your board with citations and verbatim quote checks | A background rewriter — AI runs only on click, is clearly labelled and cached, and never replaces raw records |
 | **Pluggable**: news feeds, market data, transcripts and dashboard tiles are swappable providers | A black box — every list is chronological, alphabetical or ordered by the figure it shows |
-
-It is offered **free** at present (payments are designed but switched off;
-see [Accounts](#accounts-security-and-privacy)).
 
 ---
 
-## Two ways to run it
+## Running AlphaDesk
 
-| | Option A — Managed cloud | Option B — Self-hosted |
-|---|---|---|
-| Price | **Free during early access.** Planned: $19 a month or $190 a year, announced before it starts | Free |
-| Licence | Commercial terms of service — no AGPL obligations for you | GNU AGPL-3.0 |
-| You run | Nothing: sign in with the login its operator set | One container or one Python process, and a database |
-| Search by meaning | Included (the embedding model runs on our servers) | Runs on your CPU (~1.2 GB model, 2 vCPU / 4 GiB recommended) or switched off |
-| Vendor keys | Your own, connected on the Account page | Your own, in `.env` or the Account page |
-| Updates | Continuous | `git pull` and restart |
-
-### Option A — Managed cloud
-
-1. Open the [hosted terminal](https://alphadesk-764298799571.us-east4.run.app)
-   and sign in with the email and password its operator set. There is one
-   user per server and no sign-up.
-2. On the **Account** page, connect the market-data and news providers you
-   already use (Alpaca, FMP, Finnhub, Polygon, …). SEC
-   EDGAR and the US Treasury need no key.
-3. Optional: connect your own agent from the **Agent access** page (in the
-   sidebar, beside Account) — a token for Claude Code, Codex, Cursor or
-   opencode, or add the server URL as a connector in Claude.ai or ChatGPT.
-
-### Option B — Self-hosted (AGPL-3.0)
+AlphaDesk is a **one-person self-hosted terminal** under the GNU AGPL-3.0 (with a commercial licence available where the AGPL does not suit). One operator runs one server with their own login (or a single shared access token) and their own vendor keys.
 
 **You need** a SEC User-Agent with real contact details (SEC blocks
 requests without one), Python 3.11+ or Docker, and — for anything beyond
-EDGAR and Treasury data — your own vendor keys.
+EDGAR, US Treasury yields and optional scraped news sources — your own vendor keys.
 
-**1. Configure.** Copy the template and fill in the two required values:
+**1. Configure.** Copy the template and fill in the required values:
 
 ```bash
 cp alphadesk/deploy/env.example .env
@@ -239,11 +216,15 @@ cp alphadesk/deploy/env.example .env
 | `ALPHADESK_VAULT_KEY` | yes | 32 random bytes, base64 — seals stored vendor keys; keep a copy, losing it makes them unreadable |
 | `SEC_USER_AGENT` | yes | `AlphaDesk (you@example.com)` — a name and a real email |
 | `ALPHADESK_AUTH` | for one person | `off`: a single local account with no sign-in |
-| `ALPHADESK_ACCESS_TOKEN` | if reachable beyond your machine | with sign-in off, one shared secret (16+ characters) the browser asks for once; see Quick start |
-| `ALPHADESK_DATABASE_URL` | no | a `postgresql://` URL (recommended: the Docker setup and `init --like-cloud` use one, and it enables the word-search index, which needs the `pg_trgm` extension); unset, SQLite in `ALPHADESK_DATA` (`~/.alphadesk`) |
-| `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`, `FMP_API_KEY`, `FINNHUB_API_KEY`, `POLYGON_API_KEY`, `ALPHAVANTAGE_API_KEY` | no | your own keys. Found at start, they are sealed into your account — the local one with sign-in off, or the login's — so the settings file is the record: they add or update keys, never delete them, and win over a key changed on the Account page at the next start. You can still connect keys on the Account page instead |
-| `ALPHADESK_SEMANTIC_SEARCH` | no | `off` skips the ~1.2 GB embedding model; search then matches words only. Without the `search` extra installed it is off anyway |
-| `ALPHADESK_LOGIN_EMAIL` + `ALPHADESK_LOGIN_PASSWORD_HASH` | no | with sign-in on: your own sign-in, and the only user the server accepts. With sign-in on it is required; the server will not start without it. At start the account is made, or an existing account with that email gets the password and keeps its data. While set, the password form is the only door. Make the hash with `python -m alphadesk.main hash-password`; `ALPHADESK_LOGIN_PASSWORD` (12+ characters) also works but is readable to anyone who can read the settings. The identifier is an email address |
+| `ALPHADESK_ACCESS_TOKEN` | if reachable beyond your machine | with sign-in off, one shared secret (16+ characters) the browser asks for once |
+| `ALPHADESK_DATABASE_URL` | no | a `postgresql://` URL (recommended for production); unset, SQLite in `ALPHADESK_DATA` (`~/.alphadesk`) |
+| `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`, `FMP_API_KEY`, `FINNHUB_API_KEY`, `POLYGON_API_KEY`, `ALPHAVANTAGE_API_KEY` | no | your own vendor keys. Sealed into your account at start so the settings file is the source of truth |
+| `ALPHADESK_KEYS_FROM_SETTINGS` | no | `on` locks vendor keys and free sources to server settings and makes the Account page read-only |
+| `ALPHADESK_SOURCES_ON` | no | comma-separated keyless/scraped sources to enable on start (e.g. `tradingview,finviz,websearch,pagereader,yahoo,nasdaq,social`) |
+| `ALPHADESK_AI_API_KEY` | no | optional OpenAI-compatible AI key (e.g. OpenCode Go) powering on-demand, cached, citation-verified briefs across Markets, Radar, News, Filings, Earnings, Analysis, Sectors, Portfolio, Options, Profile and Calendars. Optional overrides: `ALPHADESK_AI_MODEL` (fast tier, default `gpt-6-luna`), `ALPHADESK_AI_DEEP_MODEL` (deep tier, default `kimi-k3.1-pro`), `ALPHADESK_AI_BASE_URL` |
+| `TAVILY_API_KEY` | no | optional Tavily news-search key (1,000 free searches/month) used ahead of Yahoo Finance RSS, Google News RSS and DuckDuckGo in mover catalyst lookup |
+| `ALPHADESK_SEMANTIC_SEARCH` | no | `off` skips semantic embeddings; news search then matches words only (default slim Docker image omits local PyTorch) |
+| `ALPHADESK_LOGIN_EMAIL` + `ALPHADESK_LOGIN_PASSWORD_HASH` | when auth is on | your own sign-in, and the only user the server accepts. Make the hash with `python -m alphadesk.main hash-password` |
 
 Generate the vault key with:
 
@@ -262,10 +243,7 @@ pip install alphadesk
 python -m alphadesk.main dashboard
 ```
 
-The terminal is at http://127.0.0.1:8000. This install is small and quick and
-searches news by words. For search by meaning too, install the extra
-(`pip install "alphadesk[search]"`, about a gigabyte of PyTorch); the first start
-then downloads a 1.2 GB model into the Hugging Face cache.
+The terminal is at http://127.0.0.1:8000.
 
 **2b. Or run from a clone**, which is what you want if you intend to change
 anything:
@@ -276,8 +254,10 @@ python -m alphadesk.main keys import-env
 python -m alphadesk.main dashboard
 ```
 
-**2c. Or run with Docker.** The image bakes the embedding model in, so a
-container downloads nothing at start:
+**2c. Or run with Docker.** The default slim image (`LOCAL_EMBEDDINGS=0`) skips
+local PyTorch and model weights (~2.2 GB smaller) and runs comfortably on
+1 vCPU / 2 GiB RAM. Pass `--build-arg LOCAL_EMBEDDINGS=1` only if you want
+in-process CPU embeddings baked in:
 
 ```bash
 docker build -t alphadesk .
@@ -834,10 +814,11 @@ with **Cloud SQL for Postgres**.
 
 | Setting | Value | Why |
 |---|---|---|
-| Size | 2 vCPU, 4 GiB | The embedding model and the web server share the instance |
+| Size | 1 vCPU, 2 GiB | Slim image without local PyTorch (`LOCAL_EMBEDDINGS=0`, `ALPHADESK_SEMANTIC_SEARCH=off`); saves ~$57/month vs. 2 vCPU / 4 GiB |
 | Instances | exactly 1 (min = max = 1) | One writer for the background loops and live sockets |
 | CPU | always allocated, startup boost | Background loops run between requests |
-| Image | Python 3.12 slim, PyTorch CPU build, model baked in (~1.2 GB) | Nothing is downloaded at start; model loads in seconds |
+| Image | Python 3.12 slim (`LOCAL_EMBEDDINGS=0`) | Fast builds, small container, optional remote AI over HTTPS |
+| Keys | `ALPHADESK_KEYS_FROM_SETTINGS=on` | Server environment variables are the single source of truth; Account page is read-only |
 
 **Deploying** — continuous integration runs the tests, lint and build on
 every pull request; deploying stays a maintainer's step. After a merge to
@@ -893,8 +874,8 @@ under `alphadesk/app/static`, so the image needs no Node build step.
 
 | Check | Command | Scope |
 |---|---|---|
-| Backend tests | `python -m pytest -q` | ~720 tests: providers, calendars, EDGAR parsing, news rules, search, agent tools, auth, accounts, retention |
-| Frontend tests | `cd alphadesk/ui && pnpm test` | Pure logic under `src/lib/__tests__` (chart scales, sessions, news matching, layouts) |
+| Backend tests | `ALPHADESK_SEMANTIC_SEARCH=off python -m pytest -q` | ~1,430 tests: providers, calendars, EDGAR parsing, news rules, Radar, on-demand AI briefs, agent tools, auth, accounts, retention |
+| Frontend tests | `cd alphadesk/ui && pnpm test` | ~306 tests under `src/lib/__tests__` (chart scales, sessions, news matching, dedupe, scroll return, layouts) |
 | Type-check and build | `cd alphadesk/ui && pnpm build` | `tsc -b` (project references — `tsc --noEmit` checks nothing here) then Vite |
 | Lint | `python -m ruff check alphadesk` | Python |
 
