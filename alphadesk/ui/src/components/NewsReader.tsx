@@ -162,19 +162,19 @@ export function NewsReader({ article: listed, onBack }: {
         {explained[article.article_id] && showPlain && (() => {
           const ex = explained[article.article_id]
           return (
-            <div className="mt-3 rounded-md border border-card-border bg-panel px-3 py-2.5 text-body">
-              <div className="mb-1.5 flex items-baseline justify-between gap-2 text-label text-muted-foreground">
+            <div className="mt-3 rounded-md border border-card-border bg-panel px-3.5 py-3 text-body">
+              <div className="mb-2 flex items-baseline justify-between gap-2 text-caption text-muted-foreground">
                 <span className="font-semibold text-foreground">Plain English</span>
                 <span>AI explanation · verify against the original below</span>
               </div>
-              <p className="leading-[1.55] text-foreground">{ex.plain_english}</p>
+              <p className="text-emph leading-[1.6] text-foreground">{ex.plain_english}</p>
               {ex.key_facts.length > 0 && (
-                <ul className="mt-2 list-disc space-y-0.5 pl-4 text-caption leading-[1.45] text-foreground">
+                <ul className="mt-2.5 list-disc space-y-1 pl-4 text-body leading-[1.5] text-foreground">
                   {ex.key_facts.map((f, i) => <li key={i}>{f}</li>)}
                 </ul>
               )}
               {ex.jargon.length > 0 && (
-                <dl className="mt-2 space-y-1 border-t border-row-rule pt-2 text-caption">
+                <dl className="mt-2.5 space-y-1.5 border-t border-row-rule pt-2.5 text-body">
                   {ex.jargon.map(j => (
                     <div key={j.term} className="flex flex-wrap gap-x-1.5">
                       <dt className="font-semibold text-foreground">{j.term}:</dt>
@@ -184,7 +184,7 @@ export function NewsReader({ article: listed, onBack }: {
                 </dl>
               )}
               {ex.primary_tickers.length > 0 && (article.tickers?.length ?? 0) > ex.primary_tickers.length && (
-                <p className="mt-2 text-label text-muted-foreground">
+                <p className="mt-2 text-caption text-muted-foreground">
                   Main subject: <span className="font-semibold text-foreground">{ex.primary_tickers.join(", ")}</span> (other tagged tickers are passing mentions)
                 </p>
               )}

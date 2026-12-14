@@ -22,7 +22,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
             target="_blank"
             rel="noopener noreferrer"
             title={`${src.title}${src.at ? ` (${src.at})` : ""}`}
-            className="ml-1 inline-block text-label font-semibold text-accent-700 hover:underline"
+            className="ml-1 inline-block text-caption font-semibold text-accent-700 hover:underline"
           >
             [{src.label}]
           </a>
@@ -30,7 +30,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
           <span
             key={sid}
             title={`${src.title}${src.at ? ` (${src.at})` : ""}`}
-            className="ml-1 inline-block text-label font-medium text-muted-foreground"
+            className="ml-1 inline-block text-caption font-medium text-muted-foreground"
           >
             [{src.label}]
           </span>
@@ -100,20 +100,20 @@ export function BoardBriefPanel({
         </Btn>
       )}
     >
-      <div className="p-3.5 text-body">
+      <div className="p-3.5 text-emph">
         {gen.isError && (
-          <p className="mb-2 text-caption text-loss">
+          <p className="mb-2 text-body text-loss">
             Could not build board brief — {String((gen.error as Error)?.message ?? gen.error)}
           </p>
         )}
         {!brief ? (
-          <p className="text-caption text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             Click <span className="font-semibold text-foreground">Brief my board</span> to scan every chip on your board ({symbols.slice(0, 8).join(", ")}{symbols.length > 8 ? ` +${symbols.length - 8} more` : ""}) for price moves, recent news, new SEC filings and Form 4 insider trades in board order.
           </p>
         ) : (
           <div className="space-y-3">
             {brief.headline && (
-              <p className="text-emph font-semibold text-foreground">{brief.headline}</p>
+              <p className="text-figure font-semibold text-foreground">{brief.headline}</p>
             )}
             <p className="leading-[1.55] text-foreground">{brief.overview}</p>
 
@@ -129,11 +129,11 @@ export function BoardBriefPanel({
                     <div className="mb-1 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="num font-semibold tracking-ticker text-foreground">{item.symbol}</span>
-                        <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-label text-muted-foreground">
+                        <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-caption text-muted-foreground">
                           {item.status}
                         </span>
                       </div>
-                      <div className="tnum text-caption">
+                      <div className="tnum text-body">
                         {item.price != null ? `$${item.price.toFixed(2)}` : ""}
                         {item.change_pct != null && (
                           <span className={`ml-1.5 font-semibold ${up ? "text-gain" : "text-loss"}`}>
@@ -142,7 +142,7 @@ export function BoardBriefPanel({
                         )}
                       </div>
                     </div>
-                    <p className="text-caption leading-[1.45] text-muted-foreground">
+                    <p className="text-body leading-[1.45] text-muted-foreground">
                       {item.detail}
                       <SourceChips ids={item.source_ids} byId={byId} />
                     </p>

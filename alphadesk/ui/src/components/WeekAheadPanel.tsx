@@ -23,7 +23,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
             target="_blank"
             rel="noopener noreferrer"
             title={`${src.title}${src.at ? ` (${src.at})` : ""}`}
-            className="ml-1 inline-block text-label font-semibold text-accent-700 hover:underline"
+            className="ml-1 inline-block text-caption font-semibold text-accent-700 hover:underline"
           >
             [{src.label}]
           </a>
@@ -31,7 +31,7 @@ function SourceChips({ ids, byId }: { ids: string[]; byId: Map<string, CompanyBr
           <span
             key={sid}
             title={src.title}
-            className="ml-1 inline-block text-label font-medium text-muted-foreground"
+            className="ml-1 inline-block text-caption font-medium text-muted-foreground"
           >
             [{src.label}]
           </span>
@@ -86,20 +86,20 @@ export function WeekAheadPanel({ span = 12 }: { span?: number }) {
         </Btn>
       )}
     >
-      <div className="p-3.5 text-body">
+      <div className="p-3.5 text-emph">
         {gen.isError && (
-          <p className="mb-2 text-caption text-loss">
+          <p className="mb-2 text-body text-loss">
             Could not build week-ahead brief — {String((gen.error as Error)?.message ?? gen.error)}
           </p>
         )}
         {!brief ? (
-          <p className="text-caption text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             Click <span className="font-semibold text-foreground">Week ahead brief</span> to combine this week&apos;s economic releases, US Treasury curve, biggest upcoming earnings, splits, IPOs and macro headlines into a chronological preview.
           </p>
         ) : (
           <div className="space-y-3.5">
             {brief.headline && (
-              <p className="text-emph font-semibold text-foreground">{brief.headline}</p>
+              <p className="text-figure font-semibold text-foreground">{brief.headline}</p>
             )}
             <p className="leading-[1.55] text-foreground">{brief.overview}</p>
 
@@ -108,12 +108,12 @@ export function WeekAheadPanel({ span = 12 }: { span?: number }) {
                 {brief.events.map((ev, i) => (
                   <div key={i} className="flex flex-col gap-0.5 rounded border border-row-rule bg-panel/40 px-3 py-2 sm:flex-row sm:items-baseline sm:gap-3">
                     <div className="flex shrink-0 items-center gap-2 sm:w-[195px]">
-                      <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-label font-medium text-muted-foreground">
+                      <span className="rounded bg-foreground/10 px-1.5 py-0.5 text-caption font-medium text-muted-foreground">
                         {ev.category}
                       </span>
-                      <span className="tnum text-label text-muted-foreground">{ev.when}</span>
+                      <span className="tnum text-caption text-muted-foreground">{ev.when}</span>
                     </div>
-                    <div className="min-w-0 flex-1 text-caption leading-[1.45] text-foreground">
+                    <div className="min-w-0 flex-1 text-body leading-[1.45] text-foreground">
                       <span className="font-semibold">{ev.title}:</span> {ev.why_it_matters}
                       <SourceChips ids={ev.source_ids} byId={byId} />
                     </div>

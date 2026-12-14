@@ -175,8 +175,8 @@ export function AskDeskDrawer() {
           <div className="flex min-w-0 items-center gap-2">
             <Sparkles className="h-[14px] w-[14px] shrink-0 text-accent-700" aria-hidden="true" />
             <div className="min-w-0">
-              <div className="truncate text-body font-semibold text-foreground">Ask AlphaDesk</div>
-              <div className="truncate text-label text-muted-foreground">
+              <div className="truncate text-emph font-semibold text-foreground">Ask AlphaDesk</div>
+              <div className="truncate text-caption text-muted-foreground">
                 {active ? `Active: ${active}` : "Market-wide"}
                 {board.length ? ` · Board: ${board.slice(0, 4).join(", ")}${board.length > 4 ? ` +${board.length - 4}` : ""}` : ""}
               </div>
@@ -213,14 +213,14 @@ export function AskDeskDrawer() {
           </div>
         </div>
 
-        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5 text-body">
+        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5 text-emph">
           {turns.length === 0 ? (
             <div className="space-y-3">
-              <p className="text-caption leading-[1.5] text-muted-foreground">
+              <p className="text-body leading-[1.5] text-muted-foreground">
                 Ask any factual question about the active stock, your board, SEC filings, Form 4 insiders, options chains, or earnings. Answers pull live from AlphaDesk&apos;s own data with citations — read-only, no investment advice.
               </p>
               <div className="space-y-1.5">
-                <div className="text-label font-semibold uppercase tracking-caps text-muted-foreground">
+                <div className="text-caption font-semibold uppercase tracking-caps text-muted-foreground">
                   Try asking
                 </div>
                 {starters.map((s, i) => (
@@ -228,7 +228,7 @@ export function AskDeskDrawer() {
                     key={i}
                     type="button"
                     onClick={() => submitQuestion(s)}
-                    className="block w-full rounded border border-row-rule bg-panel/40 px-3 py-2 text-left text-caption text-foreground hover:bg-panel/80"
+                    className="block w-full rounded border border-row-rule bg-panel/40 px-3 py-2 text-left text-body text-foreground hover:bg-panel/80"
                   >
                     {s}
                   </button>
@@ -240,8 +240,8 @@ export function AskDeskDrawer() {
               <div
                 key={t.id}
                 className={t.role === "user"
-                  ? "ml-8 rounded-md bg-foreground/10 px-3 py-2 text-body text-foreground"
-                  : "space-y-2 rounded-md border border-row-rule bg-panel/40 px-3 py-2.5 text-body"}
+                  ? "ml-8 rounded-md bg-foreground/10 px-3 py-2 text-emph text-foreground"
+                  : "space-y-2 rounded-md border border-row-rule bg-panel/40 px-3 py-2.5 text-emph"}
               >
                 <div className={`whitespace-pre-wrap leading-[1.55] ${t.error ? "text-loss" : "text-foreground"}`}>
                   {t.content}
@@ -257,7 +257,7 @@ export function AskDeskDrawer() {
                           target="_blank"
                           rel="noopener noreferrer"
                           title={s.title}
-                          className="rounded border border-row-rule bg-card px-1.5 py-0.5 text-label font-semibold text-accent-700 hover:underline"
+                          className="rounded border border-row-rule bg-card px-1.5 py-0.5 text-caption font-semibold text-accent-700 hover:underline"
                         >
                           [{s.id}] {s.label}
                         </a>
@@ -265,7 +265,7 @@ export function AskDeskDrawer() {
                         <span
                           key={s.id}
                           title={s.title}
-                          className="rounded border border-row-rule bg-card px-1.5 py-0.5 text-label text-muted-foreground"
+                          className="rounded border border-row-rule bg-card px-1.5 py-0.5 text-caption text-muted-foreground"
                         >
                           [{s.id}] {s.label}
                         </span>
@@ -275,7 +275,7 @@ export function AskDeskDrawer() {
                 )}
 
                 {t.elapsedMs != null && (
-                  <div className="tnum text-label text-muted-foreground">
+                  <div className="tnum text-caption text-muted-foreground">
                     {(t.elapsedMs / 1000).toFixed(1)}s{t.symbols?.length ? ` · ${t.symbols.join(", ")}` : ""} · factual summary, not advice
                   </div>
                 )}
@@ -287,7 +287,7 @@ export function AskDeskDrawer() {
                         key={idx}
                         type="button"
                         onClick={() => submitQuestion(fu)}
-                        className="rounded border border-border bg-card px-2 py-1 text-left text-label text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+                        className="rounded border border-border bg-card px-2 py-1 text-left text-caption text-muted-foreground hover:border-foreground/40 hover:text-foreground"
                       >
                         {fu}
                       </button>
@@ -298,7 +298,7 @@ export function AskDeskDrawer() {
             ))
           )}
           {askMut.isPending && (
-            <div className="rounded-md border border-row-rule bg-panel/40 px-3 py-2.5 text-caption text-muted-foreground">
+            <div className="rounded-md border border-row-rule bg-panel/40 px-3 py-2.5 text-body text-muted-foreground">
               Pulling live AlphaDesk records and answering
             </div>
           )}
@@ -315,7 +315,7 @@ export function AskDeskDrawer() {
             disabled={askMut.isPending}
             placeholder={active ? `Ask about ${active}, filings, insiders, options` : "Ask about any ticker, your board, or today's market"}
             aria-label="Ask AlphaDesk"
-            className="h-[32px] min-w-0 flex-1 rounded border border-border bg-card px-2.5 text-body text-foreground outline-none placeholder:text-muted-foreground focus:border-foreground/50"
+            className="h-[32px] min-w-0 flex-1 rounded border border-border bg-card px-2.5 text-emph text-foreground outline-none placeholder:text-muted-foreground focus:border-foreground/50"
           />
           <Btn type="submit" size="lg" variant="strong" disabled={!input.trim() || askMut.isPending}>
             <Send className="h-[12px] w-[12px]" aria-hidden="true" />
