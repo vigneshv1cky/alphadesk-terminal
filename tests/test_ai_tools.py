@@ -527,7 +527,7 @@ def test_mover_brief_freshness_trigger_and_price_context(store, monkeypatch):
     monkeypatch.setattr(edgar, "recent_filings", lambda sym, limit=8: [])
     monkeypatch.setattr(mover_brief, "_price_context", lambda owner, sym: ctx)
     live_called = []
-    monkeypatch.setattr(mover_brief, "_live_web_search_fallback", lambda owner, q, sym, since, limit=6: live_called.append(q) or [])
+    monkeypatch.setattr(mover_brief, "_live_web_search_fallback", lambda owner, q, sym, since, limit=6, **kw: live_called.append(q) or [])
     seen = []
     def fake_chat(msgs, **kw):
         seen.append(msgs[-1]["content"])

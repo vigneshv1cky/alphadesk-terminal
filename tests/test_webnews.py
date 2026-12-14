@@ -615,3 +615,21 @@ def test_yahoo_and_google_rss_parsing_and_tiered_fallback_order(monkeypatch):
     ])
     got2 = webnews.tiered_web_search("Tantech TANH", "TANH", floor, limit=6)
     assert len(got2) == 3 and called == ["tavily"]
+
+    # Relevance filter drops off-target CTOR/TRNR/SpaceX hits for ZSQR
+    assert webnews.mentions_subject("Z Squared CEO Issues Q3 Letter", "", "ZSQR", "Z Squared Inc. Common Stock")
+    assert webnews.mentions_subject("ZSQR spikes 79% on heavy volume", "", "ZSQR", "Z Squared Inc.")
+    assert not webnews.mentions_subject("CTOR Stock News Today: Latest Updates", "", "ZSQR", "Z Squared Inc.")
+    assert not webnews.mentions_subject("SpaceX and Meta expand data center spend", "", "ZSQR", "Z Squared Inc.")
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.setattr(webnews, "yahoo_rss_articles", lambda *a, **k: [])
+    monkeypatch.setattr(webnews, "google_news_rss_articles", lambda *a, **k: [
+        base.Article(id="g-bad", title="CTOR Stock News Today", url="https://ex.com/ctor",
+                     published_at="2026-12-12T10:00:00Z", symbols=["ZSQR"], source="MEXC"),
+        base.Article(id="g-ok", title="Z Squared announces AI campus milestone", url="https://ex.com/zsqr",
+                     published_at="2026-12-12T10:00:00Z", symbols=["ZSQR"], source="PR Newswire"),
+    ])
+    monkeypatch.setattr(webnews, "_search_news", lambda *a, **k: [])
+    filtered = webnews.tiered_web_search("Z Squared ZSQR", "ZSQR", floor, limit=5,
+                                         company_name="Z Squared Inc. Common Stock", require_match=True)
+    assert [a.id for a in filtered] == ["g-ok"]

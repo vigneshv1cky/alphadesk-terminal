@@ -635,6 +635,35 @@ def google_news_rss_articles(query: str, floor: float, limit: int, symbol: str) 
     return parse_google_news_rss(raw, floor, limit, symbol)
 
 
+_CORP_TAIL = re.compile(
+    r"\b(?:class\s+[a-z]\s+)?(?:common|ordinary|voting|non-voting|depositary|american\s+depositary)\s+"
+    r"(?:stock|shares?)\b|\b(?:inc\.?|corp\.?|corporation|ltd\.?|limited|plc|llc|l\.p\.|n\.v\.|s\.a\.|co\.?|holdings?|group)\b",
+    re.I,
+)
+
+
+def mentions_subject(title: str, summary: str, symbol: str, company_name: str = "") -> bool:
+    """STRICT RELEVANCE FILTER (2026-12-13, caught on ZSQR returning CTOR, TRNR,
+    SpaceX & Meta): a web-search article for an equity must actually mention
+    either the uppercase ticker (case-sensitive word boundary) or the cleaned
+    company name. Pure."""
+    blob = f"{title or ''} {(summary or '')[:300]}"
+    sym = (symbol or "").upper().strip()
+    if sym and len(sym) >= 2 and re.search(rf"(?<![A-Z0-9]){re.escape(sym)}(?![A-Z0-9])", blob):
+        return True
+    cleaned = re.sub(r"[,.]+", " ", _CORP_TAIL.sub(" ", company_name or ""))
+    cleaned = " ".join(cleaned.split()).strip()
+    if len(cleaned) >= 3 and re.search(rf"\b{re.escape(cleaned)}\b", blob, re.I):
+        return True
+    # Also check first two words when a name has 3+ words (e.g. "Z Squared Energy")
+    words = cleaned.split()
+    if len(words) >= 2:
+        short = " ".join(words[:2])
+        if len(short) >= 4 and re.search(rf"\b{re.escape(short)}\b", blob, re.I):
+            return True
+    return False
+
+
 def tiered_web_search(
     query: str,
     symbol: str,
@@ -642,20 +671,25 @@ def tiered_web_search(
     limit: int = 8,
     *,
     use_yahoo_ticker: bool = True,
+    company_name: str = "",
+    require_match: bool = False,
 ) -> list[Article]:
     """TIERED WEB NEWS FALLBACK (2026-12-13, replacing DuckDuckGo-only):
       1. Tavily news API (when TAVILY_API_KEY is configured — 1,000 free/mo)
       2. Yahoo Finance per-symbol RSS (~150 ms, ~1-5 min freshness, exact ticker)
       3. Google News RSS (7-day window, ~150 ms, broad small-cap coverage)
       4. DuckDuckGo news (last resort)
-    Stops once at least min(3, limit) clean English articles are gathered."""
+    When `require_match=True`, web-search hits (Tavily, Google News RSS, DDG)
+    are kept only when they actually mention `symbol` or `company_name`."""
     target = min(3, max(1, limit))
     seen_urls: set[str] = set()
     seen_titles: set[str] = set()
     out: list[Article] = []
 
-    def _add(batch: list[Article]) -> None:
+    def _add(batch: list[Article], *, verify_subject: bool = False) -> None:
         for a in batch:
+            if verify_subject and require_match and not mentions_subject(a.title, a.summary, symbol, company_name):
+                continue
             ukey = a.url.split("?", 1)[0].rstrip("/").lower()
             tkey = re.sub(r"[^a-z0-9]+", " ", a.title.lower()).strip()[:80]
             if ukey in seen_urls or (tkey and tkey in seen_titles):
@@ -667,25 +701,25 @@ def tiered_web_search(
 
     if _tavily_key():
         try:
-            _add(tavily_articles(query, floor, limit, symbol))
+            _add(tavily_articles(query, floor, limit, symbol), verify_subject=True)
         except Exception as exc:
             log.debug("tavily search failed (%s): %s", symbol, exc)
 
     if len(out) < target and use_yahoo_ticker and symbol:
         try:
-            _add(yahoo_rss_articles(symbol, floor, limit))
+            _add(yahoo_rss_articles(symbol, floor, limit), verify_subject=False)
         except Exception as exc:
             log.debug("yahoo rss failed (%s): %s", symbol, exc)
 
     if len(out) < target and query:
         try:
-            _add(google_news_rss_articles(query, floor, limit, symbol))
+            _add(google_news_rss_articles(query, floor, limit, symbol), verify_subject=True)
         except Exception as exc:
             log.debug("google news rss failed (%s): %s", symbol, exc)
 
     if len(out) < target and query:
         try:
-            _add(search_articles(_search_news(query), floor, limit, symbol))
+            _add(search_articles(_search_news(query), floor, limit, symbol), verify_subject=True)
         except Exception as exc:
             log.debug("duckduckgo news failed (%s): %s", symbol, exc)
 
