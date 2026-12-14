@@ -58,6 +58,7 @@ export interface EarningsRow {
   report_date: string
   session: string | null
   eps_estimate: number | null
+  revenue_estimate?: number | null
   eps_actual?: number | null
   surprise_pct?: number | null
   market_cap?: number | null // biggest names first within a day group
