@@ -62,6 +62,19 @@ function fmtMoney(v: number | null | undefined): string {
   return `$${v.toFixed(0)}`
 }
 
+/** Format a Nasdaq halt timestamp cleanly (ISO stamps become "Dec 13 · 9:52 AM ET"
+ * instead of raw "2026-10-27T09:52:57"; plain HH:MM:SS passes through). */
+function fmtHaltTime(raw: string | null | undefined): string {
+  if (!raw) return ""
+  const s = raw.trim()
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+    // Nasdaq halt RSS timestamps are already New York local time when tz-less.
+    const normalized = /[zZ]|[+-]\d{2}:\d{2}$/.test(s) ? s : `${s}-05:00`
+    return newsTime(normalized) || s
+  }
+  return s
+}
+
 export default function RadarPage() {
   const navigate = useNavigate()
   const { symbols, add } = useBoardSymbols()
@@ -113,11 +126,17 @@ export default function RadarPage() {
     [pickedKey, filtered, allRows],
   )
 
-  const runWhy = async (sym: string) => {
+  const runWhy = async (row: RadarRow) => {
+    const sym = row.symbol
     setLoadingSyms(m => ({ ...m, [sym]: true }))
     setErrors(m => { const { [sym]: _drop, ...rest } = m; return rest })
     try {
-      const res = await api.whyMoving(sym)
+      const res = await api.whyMoving(sym, {
+        kind: row.halted ? "halt" : row.kind,
+        change_pct: row.change_pct ?? null,
+        halt_code: row.halt_code ?? null,
+        halt_reason: row.halt_reason ?? null,
+      })
       setBriefs(m => ({ ...m, [sym]: res }))
     } catch (e) {
       setErrors(m => ({ ...m, [sym]: String((e as Error)?.message ?? e) }))
@@ -128,7 +147,7 @@ export default function RadarPage() {
 
   const briefTop10 = async () => {
     if (!aiOn || batchProgress) return
-    const targets = filtered.filter(r => !briefFor(r)).slice(0, 10).map(r => r.symbol)
+    const targets = filtered.filter(r => !briefFor(r)).slice(0, 10)
     if (!targets.length) return
     batchCancel.current = false
     setBatchProgress({ done: 0, total: targets.length })
@@ -138,9 +157,9 @@ export default function RadarPage() {
     const queue = [...targets]
     const worker = async () => {
       while (queue.length && !batchCancel.current) {
-        const sym = queue.shift()
-        if (!sym) break
-        await runWhy(sym)
+        const row = queue.shift()
+        if (!row) break
+        await runWhy(row)
         done += 1
         setBatchProgress(cur => (cur ? { done, total: cur.total } : null))
       }
@@ -262,21 +281,25 @@ export default function RadarPage() {
                       )}
                       <span className="text-body font-bold tracking-ticker text-foreground">{r.symbol}</span>
                       <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{r.name}</span>
-                      <span className="tnum text-body font-semibold text-foreground">{fmtPrice(r.price)}</span>
-                      <span className={cn("tnum w-[70px] text-right text-body font-bold",
-                        r.change_pct == null ? "text-muted-foreground" : up ? "text-gain" : "text-loss")}>
-                        {fmtPct(r.change_pct)}
-                      </span>
-                      <span className="tnum hidden w-[64px] text-right text-caption text-muted-foreground sm:inline"
-                            title="20-session average daily dollar volume">
-                        {fmtMoney(r.liquidity)}
-                      </span>
+                      {(r.price != null || r.change_pct != null) && (
+                        <>
+                          <span className="tnum text-body font-semibold text-foreground">{fmtPrice(r.price)}</span>
+                          <span className={cn("tnum w-[70px] text-right text-body font-bold",
+                            r.change_pct == null ? "text-muted-foreground" : up ? "text-gain" : "text-loss")}>
+                            {fmtPct(r.change_pct)}
+                          </span>
+                          <span className="tnum hidden w-[64px] text-right text-caption text-muted-foreground sm:inline"
+                                title="20-session average daily dollar volume">
+                            {fmtMoney(r.liquidity)}
+                          </span>
+                        </>
+                      )}
                       {aiOn && (
                         <Btn
                           size="sm"
                           variant={b ? "default" : "strong"}
                           disabled={busy}
-                          onClick={e => { e.stopPropagation(); void runWhy(r.symbol) }}
+                          onClick={e => { e.stopPropagation(); void runWhy(r) }}
                           title="Generate or refresh the plain-English catalyst brief"
                         >
                           <Sparkles className="h-[10px] w-[10px]" aria-hidden="true" />
@@ -285,13 +308,19 @@ export default function RadarPage() {
                       )}
                     </div>
 
+                    {/* HALT METADATA ON ITS OWN FULL-WIDTH LINE (2026-12-13, owner's
+                        recording): placing halt_reason as a flex sibling beside the
+                        AI brief squeezed the AI text into a narrow right-hand column
+                        with a giant blank gap on the left. */}
+                    {r.halted && (r.halt_reason || r.halt_time) && (
+                      <div className="text-caption font-medium text-accent-700">
+                        {r.halt_reason || "Trading halted"}
+                        {r.halt_time ? <span className="ml-1.5 font-normal text-muted-foreground">· {fmtHaltTime(r.halt_time)}</span> : null}
+                      </div>
+                    )}
+
                     {/* Instant catalyst line: AI brief if present, else SEC filing + latest headline */}
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-caption">
-                      {r.halted && r.halt_reason && (
-                        <span className="font-medium text-accent-700">
-                          {r.halt_reason}{r.halt_time ? ` (${r.halt_time})` : ""}
-                        </span>
-                      )}
                       {r.latest_filing && (
                         <a
                           href={r.latest_filing.url}
@@ -308,6 +337,11 @@ export default function RadarPage() {
                         <span className="min-w-0 flex-1 text-foreground">
                           <span className="mr-1.5 text-label font-semibold text-accent-700">AI</span>
                           {b.summary}
+                          {b.why_direction && (
+                            <span className="mt-0.5 block text-muted-foreground">
+                              <span className="font-medium text-foreground">Why this moves it:</span> {b.why_direction}
+                            </span>
+                          )}
                         </span>
                       ) : r.latest_news ? (
                         <span className="min-w-0 flex-1 truncate text-muted-foreground">
@@ -356,7 +390,7 @@ export default function RadarPage() {
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <span className="font-semibold text-foreground">Why {picked.symbol} is moving</span>
                     {aiOn && (
-                      <Btn size="sm" variant="strong" disabled={busy} onClick={() => void runWhy(picked.symbol)}>
+                      <Btn size="sm" variant="strong" disabled={busy} onClick={() => void runWhy(picked)}>
                         <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
                         {busy ? "Checking" : b ? "Refresh brief" : "Explain move"}
                       </Btn>
@@ -365,6 +399,11 @@ export default function RadarPage() {
                   {b ? (
                     <>
                       <p className="text-body leading-[1.5] text-foreground">{b.summary}</p>
+                      {b.why_direction && (
+                        <p className="mt-1.5 rounded-sm bg-card px-2 py-1.5 text-caption leading-[1.45] text-muted-foreground">
+                          <span className="font-semibold text-foreground">Why this moves it:</span> {b.why_direction}
+                        </p>
+                      )}
                       {b.bullets.length > 0 && (
                         <ul className="mt-2 list-disc space-y-1 pl-4 leading-[1.45] text-foreground">
                           {b.bullets.map((bl, idx) => (

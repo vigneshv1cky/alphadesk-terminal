@@ -44,22 +44,28 @@ export function OhlcvStrip({ bar, live, symbol, first, at, timeZone = "America/N
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-1 pb-1 text-caption">
+      {/* NEVER WRAP ON HOVER (2026-12-13, owner's 60 fps screen recording on
+          Radar SFIX chart): flex-wrap caused the timestamp + "· latest" to
+          flip between 1 line (22px) and 2 lines (40px) as the pointer entered,
+          moved across bars, or left the chart — bouncing the entire SVG plot
+          18px up and down continuously. Keep the OHLCV line strictly single-row
+          with fixed height; place the static delay notice on its own line. */}
+      <div className="scrollbar-none flex h-[22px] flex-nowrap items-center gap-x-2.5 overflow-x-auto whitespace-nowrap px-1 pb-1 text-caption">
         <Cell k="O" v={bar.o.toFixed(2)} />
         <Cell k="H" v={bar.h.toFixed(2)} />
         <Cell k="L" v={bar.l.toFixed(2)} />
         <Cell k="C" v={bar.c.toFixed(2)} flash={live ? bar.c : undefined} />
         <Cell k="V" v={bar.v == null ? "—" : compact.format(bar.v)} />
-        <span className="tnum text-label text-muted-foreground">
+        <span className="tnum shrink-0 text-label text-muted-foreground">
           {stamp}{live ? " · latest" : ""}
         </span>
-        {delayMinutes ? (
-          <span className="text-label text-warn"
-                title="Your market data plan serves consolidated bars (every exchange) up to this many minutes ago. The dashed provisional line after the last bar is one exchange's prices since then, without volume; real bars replace it as they arrive. A real-time plan removes the delay.">
-            bars {delayMinutes} min delayed · dashed line provisional
-          </span>
-        ) : null}
       </div>
+      {delayMinutes ? (
+        <div className="px-1 pb-1 text-label text-warn"
+             title="Your market data plan serves consolidated bars (every exchange) up to this many minutes ago. The dashed provisional line after the last bar is one exchange's prices since then, without volume; real bars replace it as they arrive. A real-time plan removes the delay.">
+          bars {delayMinutes} min delayed · dashed line provisional
+        </div>
+      ) : null}
 
       {/* The card, only while hovering. Change is measured from the first bar
           in the series — the move across what you are looking at. Previous

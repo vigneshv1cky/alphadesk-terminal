@@ -173,12 +173,17 @@ def _build_snapshot(owner: str, cats: list[str], top: int) -> dict[str, Any]:
     # 2. Merge halts + gainers + losers into one per-symbol map (processing
     #    more specific categories before broad ETFs so commodity funds like USO
     #    and GLD appear once, and halted movers preserve both halt metadata and
-    #    their live price/move).
+    #    their live price/move). Drop stale halts older than 5 days so an old
+    #    cached RSS snapshot (e.g. Oct 27 on Dec 13) never shows as a live halt.
     rows_by_sym: dict[str, dict[str, Any]] = {}
+    halt_cutoff = (datetime.now(timezone.utc).date() - timedelta(days=5)).isoformat()
 
     for h in halts_raw:
         sym = str(h.get("symbol") or "").upper().strip()
         if not sym or sym in rows_by_sym:
+            continue
+        htime = str(h.get("halt_time") or h.get("halted_at") or "").strip()
+        if len(htime) >= 10 and htime[4] == "-" and htime[:10] < halt_cutoff:
             continue
         rows_by_sym[sym] = {
             "symbol": sym,
@@ -188,7 +193,7 @@ def _build_snapshot(owner: str, cats: list[str], top: int) -> dict[str, Any]:
             "halted": True,
             "halt_code": h.get("reason_code") or h.get("code") or None,
             "halt_reason": h.get("reason") or h.get("reason_text") or None,
-            "halt_time": h.get("halt_time") or h.get("halted_at") or None,
+            "halt_time": htime or None,
             "resume_time": h.get("resume_time") or h.get("resumed_at") or None,
             "price": h.get("price"),
             "change_pct": h.get("change_pct"),

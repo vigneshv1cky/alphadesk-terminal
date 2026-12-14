@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
@@ -583,10 +583,12 @@ def api_filing_explain(body: dict):
 
 
 @app.post("/api/symbol/{symbol}/why-moving")
-def api_symbol_why_moving(symbol: str):
+def api_symbol_why_moving(symbol: str, body: dict | None = Body(default=None)):
     """On-demand catalyst brief grounded in the reader's news, semantic
     matches, live symbol/web search and SEC EDGAR filings for stocks, ETFs,
-    crypto, currencies and commodities (2026-12-13)."""
+    crypto, currencies and commodities (2026-12-13). Accepts optional move
+    direction and halt context so the brief explains why the event pushes the
+    stock up, down or into a halt."""
     from alphadesk import ai_client
     from alphadesk.identity import request_user
     from alphadesk.ingest import mover_brief
@@ -596,8 +598,17 @@ def api_symbol_why_moving(symbol: str):
     owner = request_user()
     if not owner:
         raise HTTPException(401, "sign in required")
+    b = body or {}
+    raw_pct = b.get("change_pct")
+    pct = float(raw_pct) if isinstance(raw_pct, (int, float)) else None
     try:
-        return mover_brief.why_moving(sym, owner)
+        return mover_brief.why_moving(
+            sym, owner,
+            kind=str(b.get("kind") or "").strip().lower() or None,
+            change_pct=pct,
+            halt_code=str(b.get("halt_code") or "").strip()[:16] or None,
+            halt_reason=str(b.get("halt_reason") or "").strip()[:120] or None,
+        )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     except ai_client.AIError as exc:
