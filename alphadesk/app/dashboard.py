@@ -1894,17 +1894,24 @@ def _one_vendor(surface: str, method: str, *args: Any, **kwargs: Any) -> Any:
     from alphadesk.identity import request_user
 
     router = get_prices()
-    # vendor_for hands back the VENDOR, not its name: the name is what the
-    # prompt needs, and identity is the only way back to it from here.
+    # vendor_for hands back the VENDOR, not its name: unwrap cached adapters
+    # cleanly so refusal prompts name the vendor instead of falling back to
+    # the surface name or "None".
     vendor = router.vendor_for(surface, method)
-    name = next((k for k, v in router.vendors.items() if v is vendor), surface)
+    name = getattr(vendor, "name", None) or next((k for k, v in router.vendors.items() if v is vendor), surface)
     try:
         return getattr(vendor, method)(*args, **kwargs)
-    except (NeedsKey, EntitlementError):
+    except NeedsKey:
         raise
+    except EntitlementError as exc:
+        raise NeedsKey(surface, [name], signed_in=request_user() is not None,
+                       connected=list(router.vendors)) from exc
     except ProviderError as exc:
+        msg = str(exc).strip()
+        if not msg or msg == "None":
+            msg = f"{name} returned no detail for this {surface} request"
         raise NeedsKey(surface, [], signed_in=request_user() is not None,
-                       connected=list(router.vendors), failed={name: str(exc)}) from exc
+                       connected=list(router.vendors), failed={name: msg}) from exc
 
 
 @app.get("/api/options/{symbol}/chain")

@@ -1025,9 +1025,11 @@ export function ChartCanvas({
   // it (theirs does the same), so the row it covers is the pinned one.
   const lastY = last && tagPrice != null ? yOf(tagPrice) : 0
   const lastOnPane = last != null && lastY >= 0 && lastY <= priceH
+  const showAuto = (held || yZoom !== 1) && priceH > 40
   const tagY = Math.min(priceH - 8, Math.max(8, lastY))
   if (last) tagRows.push(tagY)
   if (cursor) tagRows.push(cursor.y)
+  if (showAuto) tagRows.push(priceH - 12)
   const tagHides = (y: number) => tagRows.some(t => Math.abs(y - t) < TAG_HALF)
   // Where the PRICE axis has already put a figure. A pane's own figures share
   // that column, and its ceiling sits on the pane's top edge — which is the
@@ -1714,13 +1716,13 @@ export function ChartCanvas({
           <title>Drag to stretch the time scale · double-click to fit</title>
         </rect>
 
-        {/* AUTO (2026-11-23): once the price scale is held — by a vertical
-            drag of the plot or a stretch of the gutter — this sits at the
-            foot of the price axis and hands the scale back to fitting the
-            bars on screen, the way TradingView's auto toggle does. A
-            double-click on the gutter still does the same. Only shown while
-            there is something to hand back. */}
-        {(held || yZoom !== 1) && priceH > 40 && (
+        {/* AUTO (2026-11-23; overlap fix 2026-12-14): once the price scale is
+            held, this sits at the foot of the price axis and hands the scale
+            back to fitting the bars on screen. Yield cleanly when the crosshair
+            price tag is right at the bottom of the price pane so Auto never
+            occludes the hovered price (moving into the right gutter clears
+            `cursor`, bringing Auto straight back for clicking). */}
+        {showAuto && !(cursor && cursor.y >= priceH - 28) && (
           <g role="button" aria-label="Fit the price scale to the bars on screen" style={{ cursor: "pointer" }}
              onPointerDown={e => e.stopPropagation()}
              onMouseDown={e => e.stopPropagation()}
