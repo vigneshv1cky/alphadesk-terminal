@@ -713,6 +713,11 @@ export function ChartCanvas({
     // not draw a crosshair through the middle of it.
     if (yDrag.current || xDrag.current) return
     if (drag.current) {
+      // NEVER STAY ATTACHED WHEN BUTTON IS RELEASED (2026-12-15, the owner):
+      // if macOS Chrome drops pointerup (alt-tab, trackpad gesture, context
+      // menu, releasing outside the window), e.buttons immediately reports 0
+      // on the next move — end the drag on the spot.
+      if ((e.buttons & 1) === 0) { stop(e); return }
       const span = drag.current.to - drag.current.from
       const shift = ((drag.current.x - e.clientX) / seriesW) * span
       // Clamped like every other view change — an unclamped drag could push
@@ -744,6 +749,31 @@ export function ChartCanvas({
     drag.current = null
     setPanning(false)
   }
+  const releaseAllDrags = () => {
+    drag.current = null
+    yDrag.current = null
+    xDrag.current = null
+    paneDrag.current = null
+    setPanning(false)
+    setYResizing(false)
+    setXResizing(false)
+  }
+  // Global safety net while any chart drag is active: releasing outside the
+  // window, switching tabs, or losing window focus always releases the cursor.
+  useEffect(() => {
+    if (!panning && !yResizing && !xResizing) return
+    const end = () => releaseAllDrags()
+    window.addEventListener("pointerup", end, true)
+    window.addEventListener("pointercancel", end, true)
+    window.addEventListener("blur", end)
+    document.addEventListener("visibilitychange", end)
+    return () => {
+      window.removeEventListener("pointerup", end, true)
+      window.removeEventListener("pointercancel", end, true)
+      window.removeEventListener("blur", end)
+      document.removeEventListener("visibilitychange", end)
+    }
+  }, [panning, yResizing, xResizing])
   // Deliberately NOT cleared here or in leave(): the price gutter is a couple
   // of hundred pixels tall and a stretch runs past the tile edge almost at
   // once. Ending the resize on mouseleave made every drag of any size die
@@ -1126,6 +1156,8 @@ export function ChartCanvas({
       onPointerMove={onMove}
       onPointerUp={stop}
       onPointerCancel={stop}
+      onLostPointerCapture={stop}
+      onDragStart={e => e.preventDefault()}
       onPointerLeave={leave}
       onContextMenu={e => {
         if (!onContextMenu || !host.current) return
@@ -1397,13 +1429,15 @@ export function ChartCanvas({
                 pointerEvents="all"
                 onMouseDown={e => e.stopPropagation()}
                 onPointerDown={e => {
+                  if (e.button !== 0) return
                   e.stopPropagation()
-                  ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+                  try { (e.currentTarget as Element).setPointerCapture(e.pointerId) } catch { /* synthetic */ }
                   paneDrag.current = { id: pane.id, y: e.clientY, h: pane.height }
                 }}
                 onPointerMove={e => {
                   const g = paneDrag.current
                   if (!g || g.id !== pane.id) return
+                  if ((e.buttons & 1) === 0) { paneDrag.current = null; return }
                   e.stopPropagation()
                   const dy = e.clientY - g.y
                   // The price pane keeps at least 80px and the time axis
@@ -1415,9 +1449,11 @@ export function ChartCanvas({
                 }}
                 onPointerUp={e => {
                   e.stopPropagation()
-                  ;(e.currentTarget as Element).releasePointerCapture(e.pointerId)
+                  try { (e.currentTarget as Element).releasePointerCapture(e.pointerId) } catch { /* not captured */ }
                   paneDrag.current = null
                 }}
+                onPointerCancel={() => { paneDrag.current = null }}
+                onLostPointerCapture={() => { paneDrag.current = null }}
               />
             )}
             {levels.map(l => (
@@ -1633,12 +1669,13 @@ export function ChartCanvas({
           fill="transparent"
           style={{ cursor: "ns-resize", touchAction: "none" }}
           onPointerDown={e => {
+            if (e.button !== 0) return
             // Capture, so the rest of the gesture keeps arriving here even once
             // the pointer is off the gutter, off the tile, or over the AI rail.
             // Without it a stretch of any real size ended the moment the cursor
             // crossed the chart's edge.
             e.stopPropagation()
-            ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+            try { (e.currentTarget as Element).setPointerCapture(e.pointerId) } catch { /* synthetic */ }
             // From wherever the scale is NOW: the fit if it has been
             // fitting, the held range if the reader already set one.
             yDrag.current = { y: e.clientY, range: { min, max } }
@@ -1646,6 +1683,7 @@ export function ChartCanvas({
           }}
           onPointerMove={e => {
             if (!yDrag.current) return
+            if ((e.buttons & 1) === 0) { yDrag.current = null; setYResizing(false); return }
             e.stopPropagation()
             // Exponential: the same drag distance is the same proportional
             // change at every zoom level, and the factor can never reach zero
@@ -1662,11 +1700,12 @@ export function ChartCanvas({
           }}
           onPointerUp={e => {
             e.stopPropagation()
-            ;(e.currentTarget as Element).releasePointerCapture(e.pointerId)
+            try { (e.currentTarget as Element).releasePointerCapture(e.pointerId) } catch { /* not captured */ }
             yDrag.current = null
             setYResizing(false)
           }}
           onPointerCancel={() => { yDrag.current = null; setYResizing(false) }}
+          onLostPointerCapture={() => { yDrag.current = null; setYResizing(false) }}
           onDoubleClick={e => { e.stopPropagation(); setYZoom(1); setHeld(null) }}
         >
           <title>Drag to set the price scale — it stays where you put it · double-click or press Auto to fit the bars again</title>
@@ -1685,14 +1724,16 @@ export function ChartCanvas({
           fill="transparent"
           style={{ cursor: "ew-resize", touchAction: "none" }}
           onPointerDown={e => {
+            if (e.button !== 0) return
             e.stopPropagation()
-            ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+            try { (e.currentTarget as Element).setPointerCapture(e.pointerId) } catch { /* synthetic */ }
             xDrag.current = { x: e.clientX, from, to }
             setXResizing(true)
           }}
           onPointerMove={e => {
             const d = xDrag.current
             if (!d) return
+            if ((e.buttons & 1) === 0) { xDrag.current = null; setXResizing(false); return }
             e.stopPropagation()
             const dx = e.clientX - d.x
             const span = d.to - d.from
@@ -1703,11 +1744,12 @@ export function ChartCanvas({
           }}
           onPointerUp={e => {
             e.stopPropagation()
-            ;(e.currentTarget as Element).releasePointerCapture(e.pointerId)
+            try { (e.currentTarget as Element).releasePointerCapture(e.pointerId) } catch { /* not captured */ }
             xDrag.current = null
             setXResizing(false)
           }}
           onPointerCancel={() => { xDrag.current = null; setXResizing(false) }}
+          onLostPointerCapture={() => { xDrag.current = null; setXResizing(false) }}
           onDoubleClick={e => {
             e.stopPropagation()
             if (bars.length) setView({ from: Math.max(0, edgeLen - maxSpan(bars.length, fitW)), to: edgeLen })
