@@ -469,6 +469,8 @@ def search_articles(results: list[dict], floor: float, limit: int, symbol: str) 
             continue
         if not is_likely_english(title, summary):
             continue
+        if is_quote_page(title, url, str(r.get("source") or "")):
+            continue
         out.append(Article(id="websearch-" + hashlib.sha1(url.encode()).hexdigest()[:16], title=title, url=url,
                            published_at=_iso(at), symbols=[symbol],
                            summary=summary,
@@ -478,10 +480,76 @@ def search_articles(results: list[dict], floor: float, limit: int, symbol: str) 
 
 
 _GENERIC_QUOTE_SPAM = re.compile(
-    r"(?:stock price,\s*news,\s*quote\s*&\s*history|stock price forecast|should you buy\b|"
-    r"stock quote price and forecast|latest stock price,\s*analysis,\s*news and trading ideas)",
+    r"(?:stock price,\s*news|stock\s+(?:quote|price)\s+(?:today|forecast|overview|history|chart|&)|"
+    r"stock\s+price\s+and\s+(?:chart|quote|forecast|news)|"
+    r"stock\s+news\s+today:\s*latest\s+updates|"
+    r"price\s+today\s*\|\s*quotes|"
+    r"latest\s+stock\s+price,\s*analysis,\s*news|"
+    r"share\s+price,\s*news|"
+    r"should\s+you\s+buy\b)",
     re.I,
 )
+
+_QUOTE_PAGE_URL = re.compile(
+    r"(?:marketwatch\.com/investing/(?:stock|fund|etf)/|"
+    r"finance\.yahoo\.com/quote/|"
+    r"stockanalysis\.com/(?:stocks|etf)/[^/]+/?(?:\?|$)|"
+    r"quantisnow\.com/(?:ticker|company)/|"
+    r"investing\.com/equities/[^/]+/?(?:\?|$)|"
+    r"tradingview\.com/symbols/[^/]+/?(?:\?|$)|"
+    r"stocktwits\.com/symbol/|"
+    r"tipranks\.com/stocks/[^/]+/?(?:\?|$)|"
+    r"marketbeat\.com/stocks/[^/]+/[^/]+/?(?:\?|$)|"
+    r"barrons\.com/market-data/stocks/|"
+    r"wsj\.com/market-data/quotes/|"
+    r"cnbc\.com/quotes/|"
+    r"nasdaq\.com/market-activity/stocks/[^/]+/?(?:\?|$))",
+    re.I,
+)
+
+_BARE_CORP_END = re.compile(
+    r"\b(?:cl(?:ass)?\.?\s+[a-z]|common\s+stock|ordinary\s+shares?|"
+    r"inc\.?|corp\.?|corporation|ltd\.?|limited|plc|llc|l\.p\.|n\.v\.|s\.a\.|adr|ads)\s*$",
+    re.I,
+)
+
+_NEWS_SIGNAL_WORDS = re.compile(
+    r"\b(?:files?|filed|filing|reports?|reported|announces?|announced|launches?|launched|"
+    r"signs?|signed|wins?|won|surges?|surged|jumps?|jumped|drops?|dropped|falls?|fell|"
+    r"rises?|rose|cuts?|raises?|raised|buys?|bought|sells?|sold|acquires?|acquired|"
+    r"merges?|merged|approves?|approved|plans?|names?|named|appoints?|appointed|"
+    r"beats?|misses?|missed|guides?|guided|offers?|offered|prices?|priced|closes?|closed|"
+    r"halted|receives?|received|secures?|secured|expands?|partners?|enters?|completes?|"
+    r"declares?|issues?|issued|rallies|plunges?|soars?|slides?|sinks?|gains?|loses?|"
+    r"to|in|for|with|after|amid|on|from|over|up|down|why|how)\b",
+    re.I,
+)
+
+
+def is_quote_page(title: str, url: str = "", source: str = "") -> bool:
+    """True when a search result is a static stock-quote/lookup landing page
+    rather than an actual news article (2026-12-15, caught on CGTL returning
+    MarketWatch 'Creative Global Technology Holdings Ltd. Cl A' and Quantisnow
+    'Creative Global Technology (CGTL) stock price, news and earnings'). Pure."""
+    t = (title or "").strip()
+    u = (url or "").strip()
+    if u and _QUOTE_PAGE_URL.search(u):
+        return True
+    if not t:
+        return True
+    if _GENERIC_QUOTE_SPAM.search(t):
+        return True
+    # Bare company-name-only title (e.g. "Creative Global Technology Holdings Ltd. Cl A"):
+    # short, no punctuation/figures typical of headlines, ends with a legal/share-class
+    # suffix, and contains no news verbs/connectors.
+    if (
+        len(t) <= 85
+        and not any(ch in t for ch in (":", "|", "?", "!", "$", "%", "—", "–"))
+        and _BARE_CORP_END.search(t)
+        and not _NEWS_SIGNAL_WORDS.search(t)
+    ):
+        return True
+    return False
 
 
 def _rss_pub_epoch(raw: str | None) -> float:
@@ -529,7 +597,7 @@ def tavily_articles(query: str, floor: float, limit: int, symbol: str, *, days: 
         title = _plain(str(r.get("title") or ""))
         url = str(r.get("url") or "").strip()
         summary = _plain(str(r.get("content") or ""))[:4000]
-        if not title or not url.startswith("http") or not is_likely_english(title, summary):
+        if not title or not url.startswith("http") or not is_likely_english(title, summary) or is_quote_page(title, url):
             continue
         at = _rss_pub_epoch(r.get("published_date"))
         if not at:
@@ -612,7 +680,7 @@ def parse_google_news_rss(xml_text: str | bytes, floor: float, limit: int, symbo
         at = _rss_pub_epoch(it.findtext("pubDate"))
         if not title or not url.startswith("http") or (at and at < floor):
             continue
-        if _GENERIC_QUOTE_SPAM.search(title) or not is_likely_english(title, ""):
+        if is_quote_page(title, url, src) or not is_likely_english(title, ""):
             continue
         out.append(Article(
             id="gnrss-" + hashlib.sha1(url.encode()).hexdigest()[:16],

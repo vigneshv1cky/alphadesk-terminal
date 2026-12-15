@@ -633,3 +633,42 @@ def test_yahoo_and_google_rss_parsing_and_tiered_fallback_order(monkeypatch):
     filtered = webnews.tiered_web_search("Z Squared ZSQR", "ZSQR", floor, limit=5,
                                          company_name="Z Squared Inc. Common Stock", require_match=True)
     assert [a.id for a in filtered] == ["g-ok"]
+
+    # CGTL quote-page spam regression (2026-12-15): MarketWatch bare company
+    # name + quote URL and Quantisnow "stock price, news and earnings" are
+    # dropped while real news headlines stay kept.
+    assert webnews.is_quote_page(
+        "Creative Global Technology Holdings Ltd. Cl A",
+        "https://www.marketwatch.com/investing/stock/cgtl",
+        "MarketWatch",
+    )
+    assert webnews.is_quote_page(
+        "Creative Global Technology (CGTL) stock price, news and earnings",
+        "https://news.google.com/rss/articles/CBMi123",
+        "Quantisnow",
+    )
+    assert webnews.is_quote_page(
+        "Creative Global Technology Holdings Ltd. Cl A",
+        "https://example.com/any-path",
+    )
+    assert not webnews.is_quote_page(
+        "Creative Global Technology Holdings Files to Offer Up to $6.5M of Units",
+        "https://www.marketwatch.com/story/creative-global-files-units",
+        "MarketWatch",
+    )
+    assert not webnews.is_quote_page(
+        "Apple Inc. Reports Record Q4 Revenue",
+        "https://finance.yahoo.com/news/apple-reports-q4.html",
+        "Yahoo Finance",
+    )
+    # search_articles (DuckDuckGo) also drops MarketWatch quote pages
+    now_ts = datetime.now(timezone.utc).timestamp()
+    ddg_out = webnews.search_articles([
+        {"title": "Creative Global Technology Holdings Ltd. Cl A",
+         "url": "https://www.marketwatch.com/investing/stock/cgtl",
+         "date": now_ts, "source": "MarketWatch", "excerpt": "CGTL quote"},
+        {"title": "Creative Global Technology Holdings Files to Offer Up to $6.5M of Units",
+         "url": "https://www.dowjones.com/news/cgtl-units",
+         "date": now_ts, "source": "Dow Jones Newswires", "excerpt": "Unit offering"},
+    ], floor, 10, "CGTL")
+    assert len(ddg_out) == 1 and "Files to Offer" in ddg_out[0].title
