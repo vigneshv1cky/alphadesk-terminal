@@ -79,12 +79,23 @@ export function EquityOverview() {
   const { data: userKeys } = useUserKeys()
   const aiOn = Boolean(userKeys?.ai_enabled)
   const [brief, setBrief] = useState<{ symbol: string; data: MoverBrief } | null>(null)
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  // Auto-load any already-cached brief (zero AI calls) so event-triggered
+  // mover briefs appear immediately when opening a stock on Markets.
+  const cachedBrief = useQuery({
+    queryKey: ["why-moving-cached", symbol],
+    queryFn: ({ signal }) => on(signal).whyMovingCached(symbol),
+    enabled: !!symbol && aiOn,
+    staleTime: 30_000,
+    retry: false,
+  })
   const why = useMutation({
     mutationFn: (vars: { sym: string; changePct: number | null }) => api.whyMoving(vars.sym, { change_pct: vars.changePct }),
-    onSuccess: (data, vars) => setBrief({ symbol: vars.sym, data }),
+    onSuccess: (data, vars) => { setDismissed(null); setBrief({ symbol: vars.sym, data }) },
   })
   useEffect(() => {
     why.reset()
+    setDismissed(null)
     setBrief(cur => (cur?.symbol === symbol ? cur : null))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol])
@@ -135,7 +146,9 @@ export function EquityOverview() {
   const changePct = fresh != null && prev ? ((fresh - prev) / prev) * 100 : q.change_pct
 
   const up = (change ?? 0) >= 0
-  const activeBrief = brief?.symbol === q.symbol ? brief.data : null
+  const activeBrief = dismissed === q.symbol
+    ? null
+    : (brief?.symbol === q.symbol ? brief.data : cachedBrief.data?.brief ?? null)
   const sourceById = new Map((activeBrief?.sources ?? []).map(s => [s.id, s]))
   return (
     <Widget
@@ -143,9 +156,9 @@ export function EquityOverview() {
       symbol={q.symbol}
       title="Equity Overview"
       actions={aiOn ? (
-        <Btn size="sm" variant="strong" disabled={why.isPending} onClick={() => why.mutate({ sym: q.symbol, changePct: changePct ?? null })}>
+        <Btn size="sm" variant={activeBrief ? "default" : "strong"} disabled={why.isPending} onClick={() => why.mutate({ sym: q.symbol, changePct: changePct ?? null })}>
           <Sparkles className="h-[11px] w-[11px]" aria-hidden="true" />
-          {why.isPending ? "Checking" : "Why moving?"}
+          {why.isPending ? "Checking" : activeBrief ? "Refresh brief" : "Why moving?"}
         </Btn>
       ) : undefined}
     >
@@ -186,7 +199,7 @@ export function EquityOverview() {
               <span className="font-semibold text-foreground">
                 Catalyst brief · {activeBrief.news_count} news · {activeBrief.filing_count} filings
               </span>
-              <button type="button" aria-label="Close brief" onClick={() => setBrief(null)}
+              <button type="button" aria-label="Close brief" onClick={() => { setBrief(null); setDismissed(q.symbol) }}
                       className="text-muted-foreground hover:text-foreground">
                 <X className="h-[13px] w-[13px]" aria-hidden="true" />
               </button>

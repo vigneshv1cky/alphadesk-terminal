@@ -106,11 +106,28 @@ def _brief_filing(f: dict) -> dict[str, Any]:
     }
 
 
+def attach_cached_brief(owner: str, symbol: str, brief: dict[str, Any]) -> None:
+    """Attach a newly completed auto-triggered brief straight into any cached
+    Radar snapshot for `owner` so the next poll shows it in 0 ms without
+    rebuilding upstream mover feeds."""
+    sym = (symbol or "").upper().strip()
+    if not owner or not sym or not brief:
+        return
+    with _cache_lock:
+        for (o, _cats, _top), (_ts, payload) in _radar_cache.items():
+            if o != owner or not isinstance(payload, dict):
+                continue
+            for r in payload.get("rows") or []:
+                if str(r.get("symbol") or "").upper() == sym:
+                    r["brief"] = brief
+
+
 def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 20,
              use_cache: bool = True) -> dict[str, Any]:
     """Build one unified live Radar snapshot for `owner`, backed by a 30s
     fresh / 5m stale-while-revalidate memory cache so navigating to /radar
     answers in milliseconds."""
+    from alphadesk.ingest import mover_triggers
     cats = [c for c in (categories or list(CATEGORIES)) if c in CATEGORIES]
     if not cats:
         cats = list(CATEGORIES)
@@ -124,7 +141,7 @@ def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 20,
         if hit:
             age = now_m - hit[0]
             if age < _FRESH_S:
-                return hit[1]
+                return {**hit[1], "auto_brief": mover_triggers.status(owner)}
             if age < _STALE_S:
                 with _cache_lock:
                     if key not in _refreshing:
@@ -132,7 +149,7 @@ def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 20,
                         threading.Thread(
                             target=_refresh_bg, args=(key, owner, cats, top), daemon=True,
                         ).start()
-                return hit[1]
+                return {**hit[1], "auto_brief": mover_triggers.status(owner)}
 
     built = _build_snapshot(owner, cats, top)
     if use_cache:
@@ -140,7 +157,7 @@ def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 20,
             if len(_radar_cache) > 64:
                 _radar_cache.clear()
             _radar_cache[key] = (time.monotonic(), built)
-    return built
+    return {**built, "auto_brief": mover_triggers.status(owner)}
 
 
 def _refresh_bg(key: tuple, owner: str, cats: list[str], top: int) -> None:
@@ -320,6 +337,15 @@ def _build_snapshot(owner: str, cats: list[str], top: int) -> dict[str, Any]:
         losers = [r["symbol"] for r in rows if r["kind"] == "loser" and r["category"] == "stocks"][:15]
         if owner and (gainers or losers):
             news_watch.note_movers(owner, gainers=gainers, losers=losers)
+    except Exception:
+        pass
+
+    # Event-triggered catalyst briefing (2026-12-17, the owner): queue newly
+    # halted stocks and >= 8% stock movers that have no cached brief yet.
+    try:
+        from alphadesk.ingest import mover_triggers
+        if owner:
+            mover_triggers.trigger_for_rows(owner, rows, already_cached=set(cached_briefs.keys()))
     except Exception:
         pass
 

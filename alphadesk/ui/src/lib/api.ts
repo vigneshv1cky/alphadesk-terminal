@@ -1520,6 +1520,7 @@ export interface RadarSnapshot {
   categories: string[]
   counts: { total: number; halts: number; gainers: number; losers: number }
   rows: RadarRow[]
+  auto_brief?: { enabled: boolean; queued: number; recent_hour: number; cap_per_hour: number }
 }
 
 export interface CompanyBriefSource {
@@ -1935,6 +1936,8 @@ export const api = {
     post<NewsExplain>("/api/news/explain", { article_id: articleId }),
   filingExplain: (body: { url: string; form?: string; company?: string; accession?: string }) =>
     post<FilingExplain>("/api/filings/explain", body),
+  whyMovingCached: (symbol: string) =>
+    get<{ brief: MoverBrief | null }>(`/api/symbol/${encodeURIComponent(symbol)}/why-moving`),
   whyMoving: (symbol: string, ctx?: { kind?: string; change_pct?: number | null; halt_code?: string | null; halt_reason?: string | null }) =>
     post<MoverBrief>(`/api/symbol/${encodeURIComponent(symbol)}/why-moving`, ctx ?? {}),
   transcriptTakeaways: (symbol: string, id: string) =>
