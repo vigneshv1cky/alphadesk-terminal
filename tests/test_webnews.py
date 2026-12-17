@@ -672,3 +672,30 @@ def test_yahoo_and_google_rss_parsing_and_tiered_fallback_order(monkeypatch):
          "date": now_ts, "source": "Dow Jones Newswires", "excerpt": "Unit offering"},
     ], floor, 10, "CGTL")
     assert len(ddg_out) == 1 and "Files to Offer" in ddg_out[0].title
+
+    # REED surname / common-word / ALL-CAPS / Arabic-source / Kalkine quote-spam
+    # regressions (2026-12-17):
+    from alphadesk.ingest import news as news_mod
+    monkeypatch.setattr("alphadesk.config.company_names", lambda s: ["REED'S, INC."] if s.upper() == "REED" else [])
+    for bad_title in (
+        "Deere & Co. Officer Reed Receives 4,501 Shares in Settlement",
+        "Reed Hastings’ Netflix Shares Have Lost $1 Billion Since April",
+        "I’ve tried the best reed diffusers as a Room Decor Editor",
+        "C1 fund director Scott A. Reed buys $29,400 in company shares",
+        "AUSSIE LEGENDS REFECT ON FUTURE OF AUSSIE DRAG RACING IN 2030, PT 4 - DANIEL REED",
+        "Was Lou Reed’s ‘Berlin’ always a masterpiece?",
+        "Dylan Matlock-Reed's Full-Size Photos",
+        "WWE's Oba Femi Breaks Silence On Bronson Reed's Death Angle",
+    ):
+        assert not news_mod._names_the_company("REED", bad_title), bad_title
+        assert not webnews.mentions_subject(bad_title, "", "REED", "REED'S, INC."), bad_title
+    for good_title in (
+        "Reed's, Inc. Welcomes NBA Superstar James Harden as Investor and Global Brand Ambassador",
+        "Reed’s, Inc. (REED) Names James Harden Investor and Global Brand Ambassador",
+        "Reeds Q3 net sales fall on lower volumes from national customers",
+        "REED: Margins improved and $10M in new capital supports a targeted 2027 growth push",
+    ):
+        assert news_mod._names_the_company("REED", good_title), good_title
+        assert webnews.mentions_subject(good_title, "", "REED", "REED'S, INC."), good_title
+    assert webnews.is_quote_page("(AMEX: REED) Share Price, REED Stock News, REED Share Price & Updates", "https://kalkine.co.uk/reed")
+    assert not webnews.is_likely_english("Bronson Reed WWE match", "", "شبكة تواصل الإخبارية")

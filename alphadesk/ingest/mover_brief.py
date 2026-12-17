@@ -547,11 +547,15 @@ def why_moving(
     else:
         # Stocks & ETFs:
         # 1. Direct stored ticker stories (72h), dropping any legacy stored
-        #    static quote pages (e.g. MarketWatch bare company-name pages).
+        #    static quote pages, non-English sources, or surname/common-word
+        #    false matches (e.g. "Reed Hastings" / "reed diffusers" for REED).
+        from alphadesk.ingest import news as _news
         from alphadesk.providers import webnews as _wn
         direct_all = [
             a for a in store.articles_for_symbol(owner, sym, limit=12, body=False)
             if not _wn.is_quote_page(a.get("title") or "", a.get("url") or "", a.get("source") or "")
+            and _wn.is_likely_english(a.get("title") or "", a.get("summary") or "", a.get("source") or "")
+            and _news._names_the_company(sym, a.get("title") or "")
         ]
         direct_72h = [a for a in direct_all if (a.get("published_at") or "") >= news_cutoff]
         news_batches.append(direct_72h)
@@ -657,7 +661,7 @@ def why_moving(
         else "down" if (kind == "loser" or (isinstance(change_pct, (int, float)) and change_pct < 0))
         else "flat"
     )
-    fp_parts: list[str] = ["v11", sym, asset_kind, dir_tag, str(halt_code or "")]
+    fp_parts: list[str] = ["v12", sym, asset_kind, dir_tag, str(halt_code or "")]
 
     # [P1] Real price & volume context (5-session prior move, relative volume
     # vs 20-day median, 20-day range, and day-by-day recent moves). Deliberately

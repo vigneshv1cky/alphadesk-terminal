@@ -587,35 +587,72 @@ def older_articles(user_id: str, before: str, limit: int = 100, query: str = "")
 #: panel of those says nothing about why the stock moved. Measured over a week
 #: on the owner's ten-name board, 309 Finnhub stories against fiscal.ai's 29;
 #: the difference was mostly this shape.
+def _is_all_caps(text: str) -> bool:
+    letters = [c for c in text if c.isalpha()]
+    return len(letters) >= 12 and sum(1 for c in letters if c.isupper()) / len(letters) >= 0.65
+
+
+_NON_FIRST_NAMES = frozenset({
+    "the", "why", "how", "what", "when", "where", "after", "before", "amid",
+    "inside", "about", "for", "from", "with", "over", "under", "into", "onto",
+    "on", "in", "at", "by", "as", "to", "of", "and", "or", "is", "are", "was",
+    "were", "will", "can", "could", "should", "may", "does", "did", "has", "have",
+    "new", "big", "top", "brief", "update", "breaking", "alert", "watch", "buy",
+    "sell", "short", "long", "here", "heres", "stock", "shares",
+})
+
+
+def _matches_possessive_brand(stem: str, raw: str) -> bool:
+    """Match possessive brand names like `Reed's` / `Lowe's` / `Macy's` while
+    rejecting hyphenated surnames (`Matlock-Reed's`) and people's full names
+    (`Lou Reed's`, `Bronson Reed's`). Pure."""
+    for m in re.finditer(rf"(?<![A-Za-z\-]){re.escape(stem)}(?:['’]s|s)\b", raw, re.I):
+        before = raw[:m.start()].rstrip()
+        prev_m = re.search(r"([A-Za-z]+)$", before)
+        if prev_m:
+            prev_word = prev_m.group(1)
+            # A capitalized preceding word that is not a headline connector
+            # (e.g. "Lou", "Bronson", "Scott") means a person's name, not the company.
+            if prev_word[0].isupper() and prev_word.lower() not in _NON_FIRST_NAMES:
+                continue
+        return True
+    return False
+
+
 def _names_the_company(symbol: str, title: str) -> bool:
     """Whether a headline names the COMPANY the story is filed under — its
-    ticker as a whole word, or a distinctive word of its SEC name. A headline
-    that cannot be judged (empty) is kept: the ask was made for that symbol,
-    and dropping it would be a guess in the other direction."""
+    ticker (case-sensitive uppercase, with delimiter required on ALL-CAPS
+    headlines so 'DANIEL REED' never matches REED), or a distinctive word of
+    its SEC name (preserving possessives like 'Reed's' so 'Reed Hastings' or
+    'reed diffusers' never match REED'S, INC., 2026-12-17). Pure."""
     from alphadesk.config import company_names
     from alphadesk.ingest.related_funds import company_word
-    t = (title or "").strip().lower()
-    if not t:
+    raw = (title or "").strip()
+    if not raw:
         return True
-    if re.search(rf"\b{re.escape(symbol.lower())}\b", t):
-        return True
+    sym = (symbol or "").upper().strip()
+    if sym:
+        if _is_all_caps(raw):
+            # On ALL-CAPS headlines, require explicit ticker punctuation
+            if re.search(rf"(?:[\(\$\>:]\s*|:\s*){re.escape(sym)}(?![A-Z0-9])", raw):
+                return True
+        elif re.search(rf"(?<![A-Z0-9]){re.escape(sym)}(?![A-Z0-9])", raw):
+            return True
+    t = raw.lower()
     names = company_names(symbol)
     if not names:
         return True          # a fund or a coin: nothing to judge it by
-    # EVERY NAME THE COMPANY GOES BY, AND ITS TWO LEADING WORDS (2026-12-11).
-    # Two kinds of real story were being dropped, both found on that day's
-    # movers. A renamed company: the SEC still listed AGXI as Athena
-    # Technology Acquisition Corp. II, so "Ace Green Holdings Stock Is
-    # Trending After Wild Week" named nobody; the broker's listing has the
-    # name it trades under. And a name whose first word is too short or too
-    # common to stand alone: YSX Tech gave no word at all, so "YSX Tech
-    # shares soar" was dropped on the day it rose 207%, and American Airlines
-    # was only ever found by its ticker. The pair of words is looked for
-    # together, so a roundup still has to name the company to be kept.
     spoken = f" {' '.join(re.split(r'[^a-z0-9]+', t))} "
     for name in names:
+        # Possessive brand names like "REED'S, INC.", "LOWE'S", "MACY'S":
+        # match "reed's" / "reed’s" / "reeds" rather than bare surname/noun "reed".
+        m_poss = re.match(r"^\s*([a-z]{3,})['’]s\b", str(name or "").lower())
+        if m_poss:
+            if _matches_possessive_brand(m_poss.group(1), raw):
+                return True
+            continue
         word = company_word(name)
-        if word and word.lower() in t:
+        if word and re.search(rf"\b{re.escape(word.lower())}\b", t):
             return True
         pair = name_pair(name)
         if pair and f" {pair} " in spoken:

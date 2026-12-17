@@ -435,11 +435,12 @@ _NON_EN_WORDS = frozenset({
 })
 
 
-def is_likely_english(title: str, summary: str = "") -> bool:
-    """FILTER NON-ENGLISH WEB-SEARCH NOISE (2026-12-13): DuckDuckGo's news
-    endpoint occasionally returns Chinese, Russian, German, French or Spanish
-    articles even with `l=us-en`. Drop stories carrying non-Latin scripts or
-    clearly non-English function words. Pure, zero external calls."""
+def is_likely_english(title: str, summary: str = "", source: str = "") -> bool:
+    """FILTER NON-ENGLISH WEB-SEARCH NOISE (2026-12-13; source check 2026-12-17):
+    drop stories carrying non-Latin scripts (in title, summary, or source name)
+    or clearly non-English function words. Pure, zero external calls."""
+    if source and _NON_LATIN.search(source):
+        return False
     text = f"{title} {summary[:200]}".strip()
     if not text:
         return False
@@ -465,16 +466,17 @@ def search_articles(results: list[dict], floor: float, limit: int, symbol: str) 
             continue
         title, url = _plain(str(r.get("title") or "")), str(r.get("url") or "").strip()
         summary = _plain(str(r.get("excerpt") or ""))[:4000]
+        src = str(r.get("source") or "web search")
         if at < floor or not title or not url.startswith("http"):
             continue
-        if not is_likely_english(title, summary):
+        if not is_likely_english(title, summary, src):
             continue
-        if is_quote_page(title, url, str(r.get("source") or "")):
+        if is_quote_page(title, url, src):
             continue
         out.append(Article(id="websearch-" + hashlib.sha1(url.encode()).hexdigest()[:16], title=title, url=url,
                            published_at=_iso(at), symbols=[symbol],
                            summary=summary,
-                           source=str(r.get("source") or "web search")))
+                           source=src))
     out.sort(key=lambda a: a.published_at, reverse=True)
     return out[:limit]
 
@@ -486,6 +488,7 @@ _GENERIC_QUOTE_SPAM = re.compile(
     r"price\s+today\s*\|\s*quotes|"
     r"latest\s+stock\s+price,\s*analysis,\s*news|"
     r"share\s+price,\s*news|"
+    r"share\s+price.*(?:stock\s+news|&\s*updates)|"
     r"should\s+you\s+buy\b)",
     re.I,
 )
@@ -680,7 +683,7 @@ def parse_google_news_rss(xml_text: str | bytes, floor: float, limit: int, symbo
         at = _rss_pub_epoch(it.findtext("pubDate"))
         if not title or not url.startswith("http") or (at and at < floor):
             continue
-        if is_quote_page(title, url, src) or not is_likely_english(title, ""):
+        if is_quote_page(title, url, src) or not is_likely_english(title, "", src):
             continue
         out.append(Article(
             id="gnrss-" + hashlib.sha1(url.encode()).hexdigest()[:16],
@@ -711,16 +714,30 @@ _CORP_TAIL = re.compile(
 
 
 def mentions_subject(title: str, summary: str, symbol: str, company_name: str = "") -> bool:
-    """STRICT RELEVANCE FILTER (2026-12-13, caught on ZSQR returning CTOR, TRNR,
-    SpaceX & Meta): a web-search article for an equity must actually mention
-    either the uppercase ticker (case-sensitive word boundary) or the cleaned
-    company name. Pure."""
-    blob = f"{title or ''} {(summary or '')[:300]}"
+    """STRICT RELEVANCE FILTER (2026-12-13; ALL-CAPS + possessive fix
+    2026-12-17, caught on REED matching 'DANIEL REED', 'Reed Hastings', 'reed
+    diffusers'): a web-search article for an equity must mention either the
+    uppercase ticker (requiring delimiter on ALL-CAPS headlines) or the cleaned
+    company name (preserving possessives like 'Reed's'). Pure."""
+    t_str = title or ""
+    blob = f"{t_str} {(summary or '')[:300]}"
     sym = (symbol or "").upper().strip()
-    if sym and len(sym) >= 2 and re.search(rf"(?<![A-Z0-9]){re.escape(sym)}(?![A-Z0-9])", blob):
-        return True
+    if sym and len(sym) >= 2:
+        letters = [c for c in t_str if c.isalpha()]
+        all_caps = len(letters) >= 12 and sum(1 for c in letters if c.isupper()) / len(letters) >= 0.65
+        if all_caps:
+            if re.search(rf"(?:[\(\$\>:]\s*|:\s*){re.escape(sym)}(?![A-Z0-9])", blob):
+                return True
+        elif re.search(rf"(?<![A-Z0-9]){re.escape(sym)}(?![A-Z0-9])", blob):
+            return True
     cleaned = re.sub(r"[,.]+", " ", _CORP_TAIL.sub(" ", company_name or ""))
     cleaned = " ".join(cleaned.split()).strip()
+    # Possessive brand names like "Reed's" -> accept "Reed's" / "Reeds" when
+    # not a hyphenated or two-word person name ("Lou Reed's", "Bronson Reed's").
+    m_poss = re.match(r"^([a-z]{3,})['’]s$", cleaned.lower())
+    if m_poss:
+        from alphadesk.ingest.news import _matches_possessive_brand
+        return _matches_possessive_brand(m_poss.group(1), blob)
     if len(cleaned) >= 3 and re.search(rf"\b{re.escape(cleaned)}\b", blob, re.I):
         return True
     # Also check first two words when a name has 3+ words (e.g. "Z Squared Energy")
