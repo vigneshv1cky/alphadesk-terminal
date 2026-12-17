@@ -328,14 +328,24 @@ def price_context_from_bars(bars: list[dict]) -> dict[str, Any] | None:
     day_pct = round((latest / prev - 1.0) * 100.0, 1) if prev > 0 else None
 
     rel_vol = None
-    avg20 = None
+    base_vol = None
     if len(vols) >= 6:
-        avg20 = sum(vols[:-1][-20:]) / len(vols[:-1][-20:])
-        if avg20 > 0:
-            rel_vol = round(vols[-1] / avg20, 2)
+        # Use 20-day MEDIAN volume instead of arithmetic mean (2026-12-16,
+        # caught on KYNB): a single 7.2M-share catalyst spike inflated the
+        # 20-day mean from ~45K to 526K, making the next day's 542K shares
+        # read as 1.03x instead of ~12x normal volume.
+        prior_v = sorted(vols[:-1][-20:])
+        mid = len(prior_v) // 2
+        base_vol = (prior_v[mid] if len(prior_v) % 2 == 1
+                    else (prior_v[mid - 1] + prior_v[mid]) / 2.0)
+        if base_vol > 0:
+            rel_vol = round(vols[-1] / base_vol, 2)
 
-    # Compact 5-session daily move timeline so the brief knows WHEN the move
-    # started and accelerated (e.g. Dec 11 +45% -> Dec 14 +87%).
+    # Compact 5-session daily move timeline so the brief knows WHICH exact
+    # sessions moved (e.g. KYNB: Dec 14 -6.5%, Dec 15 +59.0% (145x vol),
+    # Dec 16 0.0% (11x vol)). Daily bars from Alpaca/providers carry a `ts`
+    # datetime (not only `date`/`t`).
+    from alphadesk.config import ET
     recent_days: list[dict[str, Any]] = []
     start_idx = max(1, len(clean) - 5)
     for i in range(start_idx, len(clean)):
@@ -344,15 +354,19 @@ def price_context_from_bars(bars: list[dict]) -> dict[str, Any] | None:
         c_close = float(b["close"])
         if p_close <= 0:
             continue
-        d_raw = str(b.get("date") or b.get("t") or "")[:10]
+        raw_d = b.get("date") or b.get("t") or b.get("ts")
+        if isinstance(raw_d, datetime):
+            d_raw = (raw_d.astimezone(ET) if raw_d.tzinfo else raw_d).date().isoformat()
+        else:
+            d_raw = str(raw_d or "")[:10]
         if not d_raw:
             continue
         pct = round((c_close / p_close - 1.0) * 100.0, 1)
         rv = None
-        if avg20 and avg20 > 0 and b.get("volume") is not None:
+        if base_vol and base_vol > 0 and b.get("volume") is not None:
             v = float(b["volume"])
             if v > 0:
-                rv = round(v / avg20, 1)
+                rv = round(v / base_vol, 1)
         recent_days.append({"date": d_raw, "pct": pct, "rel_vol": rv})
 
     recent_hi = max(highs[-20:])
@@ -643,11 +657,12 @@ def why_moving(
         else "down" if (kind == "loser" or (isinstance(change_pct, (int, float)) and change_pct < 0))
         else "flat"
     )
-    fp_parts: list[str] = ["v10", sym, asset_kind, dir_tag, str(halt_code or "")]
+    fp_parts: list[str] = ["v11", sym, asset_kind, dir_tag, str(halt_code or "")]
 
-    # [P1] Real price & volume context (5-session prior move, relative volume,
-    # 20-day range, and day-by-day recent moves). Deliberately omits the delayed
-    # daily bar close so the brief never contradicts the live quote above it.
+    # [P1] Real price & volume context (5-session prior move, relative volume
+    # vs 20-day median, 20-day range, and day-by-day recent moves). Deliberately
+    # omits the delayed daily bar close so the brief never contradicts the live
+    # quote above it.
     pctx = _price_context(owner, sym) if asset_kind == "equity" else None
     if pctx:
         sources_map["P1"] = {
@@ -656,9 +671,9 @@ def why_moving(
         }
         p_parts = []
         if pctx.get("prior_5d_pct") is not None:
-            p_parts.append(f"prior 5-session move before latest session: {pctx['prior_5d_pct']:+.1f}%")
+            p_parts.append(f"net prior 5-session move: {pctx['prior_5d_pct']:+.1f}%")
         if pctx.get("rel_vol") is not None:
-            p_parts.append(f"latest volume: {pctx['rel_vol']:.2f}x 20-day average")
+            p_parts.append(f"latest volume: {pctx['rel_vol']:.2f}x 20-day median")
         p_parts.append(f"20-day range: ${pctx['low_20d']:.2f}–${pctx['high_20d']:.2f}")
         rdays = pctx.get("recent_days") or []
         if rdays:
@@ -666,7 +681,7 @@ def why_moving(
                 f"{_fmt_et(d['date'])} {d['pct']:+.1f}%" + (f" ({d['rel_vol']:.1f}x vol)" if d.get("rel_vol") and d["rel_vol"] >= 1.5 else "")
                 for d in rdays
             ]
-            p_parts.append("recent sessions: " + ", ".join(day_bits))
+            p_parts.append("day-by-day sessions: " + ", ".join(day_bits))
         prompt_lines.append("[P1] PRICE & VOLUME CONTEXT: " + "; ".join(p_parts))
         fp_parts.append(f"p:{pctx.get('prior_5d_pct')}:{pctx.get('rel_vol')}")
 
