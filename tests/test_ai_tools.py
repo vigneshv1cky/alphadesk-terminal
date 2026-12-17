@@ -730,3 +730,21 @@ def test_why_moving_reads_recent_6k_even_with_multiple_news_stories(tmp_path, mo
     assert mover_brief._fmt_et("2026-12-11T06:05:37-05:00") == "Dec 11 · 6:05 AM ET"
     assert mover_brief._fmt_et("2026-12-11") == "Dec 11"
 
+    # KYNB regression (2026-12-16): daily bars carry `ts` datetime objects
+    # (not `date`/`t`), and a single 7.2M-share spike must not distort the
+    # baseline volume via arithmetic mean.
+    kynb_bars = [
+        {"ts": datetime(2026, 12, d, 5, 0, tzinfo=timezone.utc), "close": c, "high": c, "low": c, "volume": v}
+        for d, c, v in [
+            (2, 2.1, 45_000), (3, 2.0, 48_000), (4, 2.0, 42_000), (7, 2.1, 54_000),
+            (8, 2.01, 42_000), (9, 2.03, 62_000), (10, 1.90, 56_000),
+            (11, 1.775, 33_000), (14, 1.66, 36_000), (15, 2.64, 7_200_000), (16, 2.64, 542_000),
+        ]
+    ]
+    kctx = mover_brief.price_context_from_bars(kynb_bars)
+    assert kctx is not None
+    assert len(kctx["recent_days"]) == 5
+    dec15 = next(x for x in kctx["recent_days"] if x["date"] == "2026-12-15")
+    assert dec15["pct"] == 59.0 and dec15["rel_vol"] > 100.0
+    assert kctx["rel_vol"] > 10.0  # median baseline (~48K), not distorted mean (~526K)
+
