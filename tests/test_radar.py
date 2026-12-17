@@ -96,3 +96,32 @@ def test_radar_snapshot_cache_serves_second_call_without_refetch(store, monkeypa
     a = radar.snapshot(uid, categories=["stocks"], top=8)
     b = radar.snapshot(uid, categories=["stocks"], top=8)
     assert a is b and calls == ["stocks"]
+
+
+def test_radar_fill_missing_headlines_uses_yahoo_rss_and_caches(monkeypatch):
+    radar._rss_memo.clear()
+    fetched: list[str] = []
+    def fake_yahoo(sym, floor_ts):
+        fetched.append(sym)
+        return {"article_id": f"y-{sym}", "title": f"{sym} headline", "source": "Yahoo Finance",
+                "url": f"https://finance.yahoo.com/news/{sym}", "published_at": "2026-12-16T12:00:00Z"}
+    monkeypatch.setattr(radar, "_yahoo_latest_headline", fake_yahoo)
+
+    rows = [
+        {"symbol": "HAVE", "category": "stocks", "latest_news": {"title": "Already stored"}},
+        {"symbol": "CABO", "category": "stocks", "latest_news": None},
+        {"symbol": "SMH", "category": "etfs", "latest_news": None},
+        {"symbol": "BTC-USD", "category": "crypto", "latest_news": None},
+    ]
+    radar._fill_missing_headlines(rows, 0.0, allow_in_pytest=True)
+    assert sorted(fetched) == ["CABO", "SMH"]
+    assert rows[0]["latest_news"]["title"] == "Already stored"
+    assert rows[1]["latest_news"]["title"] == "CABO headline"
+    assert rows[2]["latest_news"]["title"] == "SMH headline"
+    assert rows[3]["latest_news"] is None
+
+    # Second call hits 10-minute memo with zero fetches
+    rows2 = [{"symbol": "CABO", "category": "stocks", "latest_news": None}]
+    radar._fill_missing_headlines(rows2, 0.0, allow_in_pytest=True)
+    assert len(fetched) == 2 and rows2[0]["latest_news"]["title"] == "CABO headline"
+    radar._rss_memo.clear()

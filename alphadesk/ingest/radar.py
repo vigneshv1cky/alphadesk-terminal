@@ -20,6 +20,7 @@ per row or via the deliberate "Brief top 10" action on the Radar page.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +42,77 @@ _STALE_S = 300.0
 _cache_lock = threading.Lock()
 _radar_cache: dict[tuple, tuple[float, dict[str, Any]]] = {}
 _refreshing: set[tuple] = set()
+
+# 10-minute per-symbol memo for Yahoo Finance RSS headline backfill so blank
+# stock/ETF/commodity Radar rows fill in ~0.4s on cold build and 0 ms after.
+_RSS_TTL_S = 600.0
+_rss_lock = threading.Lock()
+_rss_memo: dict[str, tuple[float, dict[str, Any] | None]] = {}
+
+
+def _yahoo_latest_headline(symbol: str, floor_ts: float) -> dict[str, Any] | None:
+    from alphadesk.providers import webnews
+    try:
+        arts = webnews.yahoo_rss_articles(symbol, floor_ts, 3)
+    except Exception:
+        return None
+    for a in arts:
+        if not webnews.is_quote_page(a.title, a.url, a.source):
+            return {
+                "article_id": a.id,
+                "title": a.title,
+                "source": a.source,
+                "url": a.url,
+                "published_at": a.published_at,
+            }
+    return None
+
+
+def _fill_missing_headlines(rows: list[dict[str, Any]], floor_ts: float, *, allow_in_pytest: bool = False) -> None:
+    """Backfill `latest_news` via parallel Yahoo Finance per-symbol RSS for
+    Stock, ETF and Commodity rows that had no stored 72h firehose match
+    (2026-12-17, the owner). Cached 10 min per symbol; $0, zero AI calls."""
+    if os.environ.get("PYTEST_CURRENT_TEST") and not allow_in_pytest:
+        return
+    need_rows = [
+        r for r in rows
+        if not r.get("latest_news") and r.get("category") in ("stocks", "etfs", "commodities")
+    ]
+    if not need_rows:
+        return
+
+    now_m = time.monotonic()
+    to_fetch: list[str] = []
+    seen: set[str] = set()
+    cached_hits: dict[str, dict[str, Any] | None] = {}
+    with _rss_lock:
+        for r in need_rows:
+            sym = str(r.get("symbol") or "").upper().strip()
+            if not sym or sym in seen:
+                continue
+            seen.add(sym)
+            hit = _rss_memo.get(sym)
+            if hit and (now_m - hit[0]) < _RSS_TTL_S:
+                cached_hits[sym] = hit[1]
+            elif len(to_fetch) < 55:
+                to_fetch.append(sym)
+
+    if to_fetch:
+        with ThreadPoolExecutor(max_workers=min(10, len(to_fetch))) as pool:
+            fetched = dict(zip(to_fetch, pool.map(lambda s: _yahoo_latest_headline(s, floor_ts), to_fetch)))
+        with _rss_lock:
+            if len(_rss_memo) > 1000:
+                _rss_memo.clear()
+            ts_now = time.monotonic()
+            for sym, story in fetched.items():
+                _rss_memo[sym] = (ts_now, story)
+        cached_hits.update(fetched)
+
+    for r in need_rows:
+        sym = str(r.get("symbol") or "").upper().strip()
+        story = cached_hits.get(sym)
+        if story:
+            r["latest_news"] = story
 
 CATEGORIES = ("stocks", "etfs", "crypto", "currencies", "commodities")
 CAT_LABEL = {
@@ -321,6 +393,13 @@ def _build_snapshot(owner: str, cats: list[str], top: int) -> dict[str, Any]:
         row["latest_filing"] = _brief_filing(fil) if fil else None
         b = cached_briefs.get(sym)
         row["brief"] = b if b else None
+
+    # Backfill blank Stock/ETF/Commodity rows via parallel Yahoo Finance RSS
+    # (30-day window, explicit dates, 10-minute per-symbol memo, $0).
+    try:
+        _fill_missing_headlines(rows, (now - timedelta(days=30)).timestamp())
+    except Exception as exc:
+        log.debug("radar yahoo rss backfill skipped: %s", exc)
 
     # 4. Deterministic ordering: halts first (newest halt time first), then
     #    movers by absolute % move descending (pure measured magnitude).
