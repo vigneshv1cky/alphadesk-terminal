@@ -39,7 +39,7 @@ DEFAULT_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
 #   - Deep tier (`deep_model`): Kimi K3.1 Pro (~3.8s, $60/mo Go allowance, zero
 #     retention, tuned for financial research) for Company briefs, SEC filings,
 #     Exhibit 99.1 extraction and Earnings call transcript takeaways.
-DEFAULT_CHAT_MODEL = "gpt-6-luna"
+DEFAULT_CHAT_MODEL = "deepseek-v4.1-flash-fast"
 DEFAULT_DEEP_MODEL = "kimi-k3.1-pro"
 DEFAULT_EMBED_MODEL = "qwen3-embedding-8b"
 DEFAULT_DECISION_URL = "https://opencode.ai/inference/go/systemone/v1"

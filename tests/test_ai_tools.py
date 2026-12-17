@@ -18,7 +18,7 @@ def test_extract_json_and_verbatim_quote_check():
     assert ai_client.quote_in_text("Q3 revenue rose 22% to $1.4B", "In Q3\nrevenue  rose 22% to $1.4B year over year.")
     assert ai_client.quote_in_text("“non-GAAP”", 'Reported "non-GAAP" diluted EPS of $0.85.')
     assert not ai_client.quote_in_text("invented number $9.9B", "Reported revenue of $1.4B.")
-    assert ai_client.chat_model() == "gpt-6-luna"
+    assert ai_client.chat_model() == "deepseek-v4.1-flash-fast"
     assert ai_client.deep_model() == "kimi-k3.1-pro"
 
 
