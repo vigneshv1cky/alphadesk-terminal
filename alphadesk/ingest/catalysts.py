@@ -51,21 +51,54 @@ _ITEM_TAG: dict[str, str] = {
     "3.01": "Delisting / Notice",
     "3.02": "Unregistered shares",
     "5.02": "Leadership",
-    "7.01": "Reg FD update",
-    "8.01": "Corporate event",
 }
 
-_WIRE_SOURCES = frozenset({
-    "pr newswire", "globenewswire", "business wire", "accesswire",
-    "reuters", "dow jones", "dow jones newswires", "benzinga",
-    "tradingview", "fiscal.ai", "yahoo finance", "seeking alpha",
-    "marketwatch", "barron's", "finviz",
-})
+_HARD_8K_ITEMS = frozenset(_ITEM_TAG.keys())
+
+_WIRE_FLUFF_RE = re.compile(
+    r"(?:market talk|should you\b|could be\b|here(?:'|’)s why|"
+    r"why .+ is (?:moving|up|down|rising|falling|surging|sliding)|"
+    r"stocks? to watch|best .+ stocks?|dividend stocks?|what investors|"
+    r"to present at|will present at|to attend|schedules? .*earnings|"
+    r"conference call|webcast|investor day|fireside chat|announces? date|"
+    r"participation in|may not read through|maintains?\b|reiterates?\b|"
+    r"initiates?\s+coverage|price\s+target\s+to\b)",
+    re.I,
+)
+
+_WIRE_HARD_CATS: list[tuple[str, re.Pattern[str]]] = [
+    ("FDA / Clinical", re.compile(
+        r"\b(?:fda|phase\s*[123i]+|clinical\s+trial|pivotal\s+study|pdufa|"
+        r"complete\s+response|nda\b|bla\b|510\(k\)|breakthrough\s+therapy|"
+        r"orphan\s+drug|regulatory\s+approval)\b", re.I)),
+    ("M&A / Deal", re.compile(
+        r"\b(?:acquir(?:e|es|ed|ing)|acquisition\s+of|buyout|merger\s+agreement|"
+        r"definitive\s+agreement|to\s+acquire|agrees?\s+to\s+buy|takeover|"
+        r"strategic\s+transaction|divestiture|sale\s+of\b)\b", re.I)),
+    ("Contract", re.compile(
+        r"\b(?:awarded\b|wins?\s+.*contract|signs?\s+.*(?:contract|agreement|deal)|"
+        r"multi-year\s+(?:contract|agreement)|purchase\s+order|"
+        r"extends?\s+contract|commercial\s+order)\b", re.I)),
+    ("Offering / Dilution", re.compile(
+        r"\b(?:public\s+offering|registered\s+direct|private\s+placement|"
+        r"at-the-market|convertible\s+notes?|prices?\s+.*offering|"
+        r"reverse\s+(?:stock\s+)?split|delisting|chapter\s+11|bankruptcy)\b", re.I)),
+    ("Earnings / Guide", re.compile(
+        r"\b(?:reports?\s+(?:first|second|third|fourth|q[1-4]|fiscal|full[- ]year)|"
+        r"announces?\s+(?:fiscal|q[1-4]|quarterly|preliminary)\s+.*results|"
+        r"pre-announces?\s+.*results|raises?\s+.*(?:guidance|outlook)|"
+        r"cuts?\s+.*(?:guidance|outlook)|lowers?\s+.*(?:guidance|outlook))\b", re.I)),
+    ("Buyback / Div", re.compile(
+        r"\b(?:share\s+repurchase|stock\s+buyback|repurchase\s+program|"
+        r"special\s+dividend|increases?\s+dividend)\b", re.I)),
+]
 
 
 def classify_filing(f: dict[str, Any]) -> tuple[str, bool] | None:
-    """Return `(tag, is_dilution)` for a material catalyst SEC filing, or None
-    if the filing is routine/non-catalyst. Pure."""
+    """Return `(tag, is_dilution)` ONLY for hard market-moving SEC catalyst
+    filings (424B/S-3/S-1 offerings, 13D activist stakes, RW withdrawals,
+    delistings, and 8-K items 1.01/1.02/2.01/2.02/3.01/3.02/5.02). Drops
+    routine 7.01 slide decks, generic 8.01s, and non-catalyst forms. Pure."""
     form = str(f.get("form") or "").upper().strip()
     if form not in _MATERIAL_FORMS:
         return None
@@ -78,14 +111,34 @@ def classify_filing(f: dict[str, Any]) -> tuple[str, bool] | None:
     if form in ("25", "25-NSE"):
         return ("Delisting", False)
     items = [str(x).strip() for x in (f.get("items") or []) if str(x).strip()]
-    for code in ("2.02", "1.01", "2.01", "3.01", "3.02", "5.02", "1.02", "7.01", "8.01"):
+    for code in ("2.02", "1.01", "2.01", "3.01", "3.02", "5.02", "1.02"):
         if code in items:
             return (_ITEM_TAG[code], code == "3.02")
-    if form.startswith("6-K"):
-        return ("Form 6-K", False)
-    if form.startswith("8-K"):
-        return ("Form 8-K", False)
-    return (form, False)
+    return None
+
+
+def classify_wire_catalyst(a: dict[str, Any]) -> tuple[str, bool] | None:
+    """Return `(category_label, is_dilution)` ONLY for hard company-level wire
+    catalysts (M&A, FDA/clinical, contracts, earnings/guidance, offerings/
+    dilution, buybacks). Drops analyst-rating spam, opinion/fluff, roundups,
+    and quote pages. Pure."""
+    title = str(a.get("title") or "").strip()
+    url = str(a.get("url") or "").strip()
+    src = str(a.get("source") or "").strip()
+    tickers = [str(t).upper().strip() for t in (a.get("tickers") or []) if str(t).strip()]
+    if not title or not tickers or len(tickers) > 3:
+        return None
+    if webnews.is_quote_page(title, url, src):
+        return None
+    if not webnews.is_likely_english(title, str(a.get("summary") or ""), src):
+        return None
+    if _WIRE_FLUFF_RE.search(title):
+        return None
+    for lbl, rx in _WIRE_HARD_CATS:
+        if rx.search(title):
+            is_dil = (lbl == "Offering / Dilution") or bool(mover_brief._DILUTION_TEXT_RE.search(title))
+            return (lbl, is_dil)
+    return None
 
 
 def _to_utc_iso(raw: str | None, *, naive_tz: str = "UTC") -> str:
@@ -109,27 +162,6 @@ def _norm_title_key(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()[:64]
 
 
-def _is_wire_story(a: dict[str, Any]) -> bool:
-    """Keep focused single/few-company wire & financial stories; drop quote
-    pages, non-English items, and broad multi-ticker roundups. Pure."""
-    title = str(a.get("title") or "").strip()
-    url = str(a.get("url") or "").strip()
-    src = str(a.get("source") or "").strip()
-    tickers = [str(t).upper().strip() for t in (a.get("tickers") or []) if str(t).strip()]
-    if not title or not tickers or len(tickers) > 3:
-        return False
-    if webnews.is_quote_page(title, url, src):
-        return False
-    if not webnews.is_likely_english(title, str(a.get("summary") or ""), src):
-        return False
-    src_l = src.lower()
-    if src_l and not any(w in src_l for w in _WIRE_SOURCES):
-        # Allow unknown sources only if it looks like a real press wire or headline
-        if len(title) < 24:
-            return False
-    return True
-
-
 def _fetch_quotes_batch(owner: str | None, symbols: list[str]) -> dict[str, dict[str, Any]]:
     if not symbols:
         return {}
@@ -147,7 +179,7 @@ def _fetch_quotes_batch(owner: str | None, symbols: list[str]) -> dict[str, dict
 
 def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
-    since_12h = (now - timedelta(hours=12)).isoformat()
+    since_24h = (now - timedelta(hours=24)).isoformat()
     since_48h = (now - timedelta(hours=48)).isoformat()
 
     def _get_filings():
@@ -162,7 +194,7 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
         if not owner:
             return []
         try:
-            return store.recent_articles(since_12h, limit=300, owner=owner, body=False) or []
+            return store.recent_articles(since_24h, limit=300, owner=owner, body=False) or []
         except Exception as exc:
             log.debug("catalysts news read skipped: %s", exc)
             return []
@@ -199,12 +231,15 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
         if not syms:
             continue
         sym = syms[0]
+        form = str(f.get("form") or "").upper().strip()
+        base_form = form.split("/")[0]
         acc = str(f.get("accession") or f.get("url") or "")
-        k = (sym, f"fil:{acc}")
+        # Dedupe co-filer bursts (e.g. 8 simultaneous SCHEDULE 13D/A filings
+        # for the same issuer on the same day -> 1 clean row per symbol+form).
+        k = (sym, f"fil:{base_form}")
         if k in seen_keys:
             continue
         seen_keys.add(k)
-        form = str(f.get("form") or "").upper().strip()
         labels = f.get("item_labels") or []
         items = [str(x) for x in (f.get("items") or []) if x]
         detail = labels[0] if labels else (f"Items {', '.join(items)}" if items else f"SEC Form {form}")
@@ -224,27 +259,22 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
             "halt_reason": None,
         })
 
-    # 3. Fresh breaking wire headlines (last 12h, normalized to UTC ISO)
+    # 2. Hard company-level wire catalysts only (last 24h, normalized to UTC ISO)
     from alphadesk.ingest import news as _news
     for a in raw_news:
-        if not _is_wire_story(a):
+        classified = classify_wire_catalyst(a)
+        if classified is None:
             continue
+        tag, is_dil = classified
         title = str(a.get("title") or "").strip()
         tickers = [str(t).upper().strip() for t in (a.get("tickers") or []) if str(t).strip()]
-        # Pick the primary ticker that the headline actually names
         sym = next((t for t in tickers if _news._names_the_company(t, title)), None)
         if not sym:
             continue
-        nk = _norm_title_key(title)
-        k = (sym, f"wire:{nk}")
+        k = (sym, f"wire:{tag}")
         if k in seen_keys:
             continue
         seen_keys.add(k)
-        is_dil = bool(mover_brief._DILUTION_TEXT_RE.search(title))
-        tag = "Dilution" if is_dil else (
-            "Earnings" if any(w in title.lower() for w in ("earnings", "q1 ", "q2 ", "q3 ", "q4 ", "quarter results", "guidance"))
-            else "Wire"
-        )
         events.append({
             "id": f"wire:{sym}:{str(a.get('article_id') or len(events))[-12:]}",
             "symbol": sym,
@@ -309,6 +339,7 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
                     # fresh filings & wire releases brief BEFORE the big move.
                     "change_pct": chg if (chg is not None and abs(chg) >= mover_triggers.MIN_MOVE_PCT) else mover_triggers.MIN_MOVE_PCT,
                     "halted": False,
+                    "audit_kind": "catalyst",
                 })
                 if len(trig_rows) >= 20:
                     break

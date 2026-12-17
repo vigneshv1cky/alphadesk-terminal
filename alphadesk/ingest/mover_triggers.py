@@ -136,6 +136,7 @@ def _run_one(owner: str, row: dict[str, Any]) -> None:
             halt_code=str(row.get("halt_code") or "").strip()[:16] or None,
             halt_reason=str(row.get("halt_reason") or "").strip()[:160] or None,
             model=ai_client.background_model(),
+            audit_kind=str(row.get("audit_kind") or "").strip() or None,
         )
         if brief:
             radar.attach_cached_brief(owner, sym, brief)

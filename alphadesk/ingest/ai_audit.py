@@ -226,8 +226,8 @@ def deterministic_checks(
                 "detail": f"Figure(s) not directly matched in input sources: {', '.join(ungrounded[:4])}.",
             })
 
-    # 5. Mover-specific completeness checks
-    if kind == "why_moving":
+    # 5. Mover & Catalyst-page completeness / relevance checks
+    if kind in ("why_moving", "catalyst"):
         if output.get("has_catalyst") and not (output.get("bullets") or []):
             issues.append({
                 "severity": "low",
@@ -240,6 +240,12 @@ def deterministic_checks(
                 "category": "missing_timing",
                 "detail": "Mover brief omitted the explicit ET Timing line.",
             })
+    if kind == "catalyst" and not output.get("has_catalyst"):
+        issues.append({
+            "severity": "medium",
+            "category": "catalyst_noise",
+            "detail": f"{symbol} appeared on /catalysts, but the brief found no fresh company catalyst — candidate for stricter catalyst filtering.",
+        })
 
     return issues
 

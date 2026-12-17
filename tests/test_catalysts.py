@@ -14,7 +14,26 @@ def test_classify_filing_identifies_dilution_13d_and_8k_items():
     assert catalysts.classify_filing({"form": "RW", "items": []}) == ("S-1 withdrawal", False)
     assert catalysts.classify_filing({"form": "8-K", "items": ["1.01", "9.01"]}) == ("Material deal", False)
     assert catalysts.classify_filing({"form": "8-K", "items": ["2.02"]}) == ("Earnings", False)
+    assert catalysts.classify_filing({"form": "8-K", "items": ["7.01"]}) is None
     assert catalysts.classify_filing({"form": "4", "items": []}) is None
+
+    # Wire catalyst filter keeps hard company events and drops analyst/fluff spam
+    assert catalysts.classify_wire_catalyst({
+        "title": "RTX's Raytheon Awarded $1.9 Billion Contract for Patriot Systems in Germany",
+        "tickers": ["RTX"], "source": "PR Newswire", "url": "https://prnewswire.com/rtx",
+    }) == ("Contract", False)
+    assert catalysts.classify_wire_catalyst({
+        "title": "Protara Shares Slide on $75M Public Offering",
+        "tickers": ["TARA"], "source": "Dow Jones", "url": "https://dowjones.com/tara",
+    }) == ("Offering / Dilution", True)
+    assert catalysts.classify_wire_catalyst({
+        "title": "Piper Sandler maintains Shopify at Overweight, raises price target to $190",
+        "tickers": ["SHOP"], "source": "Benzinga", "url": "https://benzinga.com/shop",
+    }) is None
+    assert catalysts.classify_wire_catalyst({
+        "title": "Lennar's Weak F4Q May Not Read Through to Rivals — Market Talk",
+        "tickers": ["LEN"], "source": "Dow Jones", "url": "https://dowjones.com/len",
+    }) is None
 
 
 def test_catalysts_feed_orders_chronologically_flags_early_and_serves_api(store, client, monkeypatch):
