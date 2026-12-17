@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
-import { ExternalLink, RefreshCw, Sparkles, X } from "lucide-react"
+import { ExternalLink, RefreshCw, ShieldCheck, Sparkles, X } from "lucide-react"
 import { api, on, type BreakingCatalystRow, type MoverBrief } from "@/lib/api"
 import { useBoardSymbols } from "@/lib/boardSymbols"
 import { useUserKeys } from "@/lib/queries"
 import { newsTime } from "@/lib/newsClock"
+import { AiAuditLogPanel } from "@/components/AiAuditLogPanel"
 import { QueryFailure } from "@/components/KeyPrompt"
 import { SymbolNews } from "@/components/SymbolNews"
 import { MarketChart } from "@/widgets/chart"
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils"
  * with each stock's live quote and intraday % move so far. Zero trading, zero
  * scoring/ranking, zero buy/sell advice. */
 
-type FeedFilter = "all" | "early" | "filing" | "wire" | "halt" | "dilution"
+type FeedFilter = "all" | "early" | "filing" | "wire" | "dilution"
 
 function fmtPrice(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return "—"
@@ -58,6 +59,7 @@ export default function CatalystsPage() {
 
   const [filter, setFilter] = useState<FeedFilter>("all")
   const [query, setQuery] = useState("")
+  const [showLogs, setShowLogs] = useState(false)
   const [pickedId, setPickedId] = useState<string | null>(null)
   const [briefs, setBriefs] = useState<Record<string, MoverBrief>>({})
   const [loadingSyms, setLoadingSyms] = useState<Record<string, boolean>>({})
@@ -81,7 +83,6 @@ export default function CatalystsPage() {
       if (filter === "early" && !r.early_move) return false
       if (filter === "filing" && r.event_kind !== "filing") return false
       if (filter === "wire" && r.event_kind !== "wire") return false
-      if (filter === "halt" && r.event_kind !== "halt") return false
       if (filter === "dilution" && !r.dilution) return false
       if (needle) {
         const b = briefs[r.symbol] ?? r.brief
@@ -124,18 +125,31 @@ export default function CatalystsPage() {
     navigate(`/chart?${new URLSearchParams({ symbols: next.join(","), symbol: sym })}`)
   }
 
-  const counts = feed.data?.counts ?? { total: 0, early: 0, filings: 0, wire: 0, halts: 0, dilution: 0 }
+  const counts = feed.data?.counts ?? { total: 0, early: 0, filings: 0, wire: 0, dilution: 0 }
 
   return (
     <div className="px-2.5 pb-4 pt-2 sm:px-3">
-      <h1 className="mb-2 text-emph font-bold tracking-tight">Catalysts</h1>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h1 className="text-emph font-bold tracking-tight">Catalysts</h1>
+        {aiOn && (
+          <Btn size="sm" variant={showLogs ? "strong" : "default"} onClick={() => setShowLogs(v => !v)}>
+            <ShieldCheck className="h-[12px] w-[12px]" aria-hidden="true" />
+            {showLogs ? "Hide AI logs" : "AI logs"}
+          </Btn>
+        )}
+      </div>
+      {showLogs && (
+        <div className="collage !pt-0 mb-2.5">
+          <AiAuditLogPanel />
+        </div>
+      )}
       <div className="collage !pt-0">
         <Widget
           span={picked ? 7 : 12}
           title="Breaking catalysts"
           subtitle={feed.data
-            ? `${filtered.length} events, newest first · SEC filings, wire headlines & halts · updated ${newsTime(feed.data.updated_at)}${(feed.data.auto_brief?.queued ?? 0) > 0 ? ` · auto-briefing ${feed.data.auto_brief?.queued}` : ""}`
-            : "watching fresh SEC filings, wire releases and halts as they land"}
+            ? `${filtered.length} events, newest first · SEC filings & wire releases · updated ${newsTime(feed.data.updated_at)}${(feed.data.auto_brief?.queued ?? 0) > 0 ? ` · auto-briefing ${feed.data.auto_brief?.queued}` : ""}`
+            : "watching fresh SEC filings and wire releases as they land"}
           scroll="calc(100vh - 217px)"
           toolbarWraps
           toolbar={(
@@ -146,7 +160,6 @@ export default function CatalystsPage() {
                   ["early", `Early (<5%) · ${counts.early}`],
                   ["filing", `SEC Filings · ${counts.filings}`],
                   ["wire", `Wire · ${counts.wire}`],
-                  ["halt", `Halts · ${counts.halts}`],
                   ...(counts.dilution > 0 ? [["dilution", `Dilution · ${counts.dilution}`] as [FeedFilter, string]] : []),
                 ] as [FeedFilter, string][]).map(([id, label]) => (
                   <Btn key={id} variant="ghost" active={filter === id} onClick={() => setFilter(id)}>

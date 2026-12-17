@@ -1558,8 +1558,7 @@ export interface BreakingCatalystRow {
 
 export interface BreakingCatalystsSnapshot {
   updated_at: string
-  halts_available: boolean
-  counts: { total: number; early: number; filings: number; wire: number; halts: number; dilution: number }
+  counts: { total: number; early: number; filings: number; wire: number; dilution: number }
   rows: BreakingCatalystRow[]
   auto_brief?: { enabled: boolean; queued: number; recent_hour: number; cap_per_hour: number }
 }

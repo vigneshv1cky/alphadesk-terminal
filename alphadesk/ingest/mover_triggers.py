@@ -139,6 +139,11 @@ def _run_one(owner: str, row: dict[str, Any]) -> None:
         )
         if brief:
             radar.attach_cached_brief(owner, sym, brief)
+            try:
+                from alphadesk.ingest import catalysts
+                catalysts.attach_cached_brief(owner, sym, brief)
+            except Exception:
+                pass
     except Exception as exc:
         log.debug("auto-brief failed for %s: %s", sym, exc)
     finally:

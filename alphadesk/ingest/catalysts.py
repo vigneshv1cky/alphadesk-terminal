@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from alphadesk import ai_client, identity
-from alphadesk.ingest import mover_brief, mover_triggers, radar
+from alphadesk.ingest import mover_brief, mover_triggers
 from alphadesk.ledger import store
 from alphadesk.providers import webnews
 
@@ -167,14 +167,12 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
             log.debug("catalysts news read skipped: %s", exc)
             return []
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         f_fil = pool.submit(_get_filings)
         f_news = pool.submit(_get_news)
-        f_halts = pool.submit(radar._fetch_halts, owner)
 
         raw_filings = f_fil.result() or []
         raw_news = f_news.result() or []
-        raw_halts, halts_available = f_halts.result()
 
     # Cached AI briefs across both Fast and Background models (one SQL read)
     cached_briefs: dict[str, dict[str, Any]] = {}
@@ -187,38 +185,8 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
     events: list[dict[str, Any]] = []
     seen_keys: set[tuple[str, str]] = set()
 
-    # 1. Live Nasdaq halts (today's halts only; naive `halted_at` is ET)
-    from alphadesk.providers.alpaca import common_stock_symbol
-    for h in raw_halts:
-        if not h.get("today"):
-            continue
-        sym = str(h.get("symbol") or "").upper().strip()
-        if not sym or not common_stock_symbol(sym):
-            continue
-        code = str(h.get("reason_code") or "").strip()
-        reason = str(h.get("reason") or "").strip()
-        at = _to_utc_iso(h.get("halted_at") or h.get("halt_at") or h.get("at"), naive_tz="America/New_York") or now.isoformat()
-        k = (sym, f"halt:{code}:{at[:16]}")
-        if k in seen_keys:
-            continue
-        seen_keys.add(k)
-        events.append({
-            "id": f"halt:{sym}:{at[:16]}",
-            "symbol": sym,
-            "name": str(h.get("name") or "").strip() or None,
-            "event_kind": "halt",
-            "tag": f"Halt · {code}" if code else "Halt",
-            "dilution": False,
-            "title": reason or (mover_brief.explain_halt(code, reason) or f"Trading halted ({code or 'exchange'})"),
-            "source": "Nasdaq Halts",
-            "url": "",
-            "at": at,
-            "form": None,
-            "halt_code": code or None,
-            "halt_reason": reason or None,
-        })
-
-    # 2. Fresh material SEC EDGAR filings (last 48h, normalized to UTC ISO)
+    # 1. Fresh material SEC EDGAR filings (last 48h, normalized to UTC ISO;
+    #    Nasdaq halts stay on /radar only, 2026-12-17).
     for f in raw_filings:
         at = _to_utc_iso(f.get("filed_at") or f.get("accepted_at") or f.get("updated"), naive_tz="America/New_York")
         if at and at < since_48h:
@@ -320,29 +288,30 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
             if b_dil and b_dil.get("present"):
                 ev["dilution"] = True
 
-    # Trigger background DeepSeek V4.1 Flash briefs for newest unbriefed
-    # material SEC filings & halts (bounded by mover_triggers' 200/hr cap!).
+    # Trigger background DeepSeek V4.1 Flash briefs for top 20 newest unbriefed
+    # SEC filings AND wire stories (including Early <5% moves so you see what
+    # each catalyst says immediately; bounded by mover_triggers 200/hr cap).
     if owner and not os.environ.get("PYTEST_CURRENT_TEST"):
         try:
-            trig_rows = [
-                {
-                    "symbol": e["symbol"],
+            trig_rows = []
+            seen_trig: set[str] = set()
+            for e in events:
+                sym = e["symbol"]
+                if sym in seen_trig or e.get("brief"):
+                    continue
+                seen_trig.add(sym)
+                chg = e.get("change_pct")
+                trig_rows.append({
+                    "symbol": sym,
                     "category": "stocks",
-                    "kind": "halt" if e["event_kind"] == "halt" else (
-                        "gainer" if (e.get("change_pct") or 0) >= 0 else "loser"
-                    ),
-                    # Pass >= MIN_MOVE_PCT for fresh filings/halts so mover_triggers
-                    # queues newly landed 8-K/6-K/13D filings even before the stock moves!
-                    "change_pct": e["change_pct"] if (e.get("change_pct") is not None and abs(e["change_pct"]) >= mover_triggers.MIN_MOVE_PCT) else (
-                        mover_triggers.MIN_MOVE_PCT if e["event_kind"] in ("halt", "filing") else e.get("change_pct")
-                    ),
-                    "halted": e["event_kind"] == "halt",
-                    "halt_code": e.get("halt_code"),
-                    "halt_reason": e.get("halt_reason"),
-                }
-                for e in events[:12]
-                if e["event_kind"] in ("halt", "filing") and not e.get("brief")
-            ]
+                    "kind": "gainer" if (chg or 0) >= 0 else "loser",
+                    # Ensure Early (<5%) catalyst events pass MIN_MOVE_PCT so
+                    # fresh filings & wire releases brief BEFORE the big move.
+                    "change_pct": chg if (chg is not None and abs(chg) >= mover_triggers.MIN_MOVE_PCT) else mover_triggers.MIN_MOVE_PCT,
+                    "halted": False,
+                })
+                if len(trig_rows) >= 20:
+                    break
             if trig_rows:
                 mover_triggers.trigger_for_rows(owner, trig_rows, already_cached=set(cached_briefs.keys()))
         except Exception:
@@ -353,16 +322,33 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
         "early": sum(1 for e in events if e.get("early_move")),
         "filings": sum(1 for e in events if e["event_kind"] == "filing"),
         "wire": sum(1 for e in events if e["event_kind"] == "wire"),
-        "halts": sum(1 for e in events if e["event_kind"] == "halt"),
         "dilution": sum(1 for e in events if e.get("dilution")),
     }
     return {
         "updated_at": now.isoformat(),
-        "halts_available": halts_available,
         "counts": counts,
         "rows": events,
         "auto_brief": mover_triggers.status(owner),
     }
+
+
+def attach_cached_brief(owner: str, symbol: str, brief: dict[str, Any]) -> None:
+    """Attach a newly completed auto-triggered brief straight into any cached
+    Breaking Catalysts snapshot for `owner` so the 5s poll shows it in 0 ms."""
+    sym = (symbol or "").upper().strip()
+    if not owner or not sym or not brief:
+        return
+    with _cache_lock:
+        for (o, _lim), (_ts, payload) in _cache.items():
+            if o != owner or not isinstance(payload, dict):
+                continue
+            for r in payload.get("rows") or []:
+                if str(r.get("symbol") or "").upper() == sym:
+                    r["brief"] = brief
+                    if not r.get("dilution"):
+                        b_dil = brief.get("dilution_flag") or mover_brief.detect_dilution_flag([], str(brief.get("summary") or ""))
+                        if b_dil and b_dil.get("present"):
+                            r["dilution"] = True
 
 
 def _refresh_bg(key: tuple[str, int], owner: str | None, limit: int) -> None:

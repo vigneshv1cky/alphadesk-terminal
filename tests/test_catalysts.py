@@ -34,7 +34,6 @@ def test_catalysts_feed_orders_chronologically_flags_early_and_serves_api(store,
              "url": "https://www.sec.gov/dilu.htm", "filed_at": t_old},
         ],
     })
-    monkeypatch.setattr("alphadesk.ingest.radar._fetch_halts", lambda owner: ([], False))
     monkeypatch.setattr(catalysts, "_fetch_quotes_batch", lambda owner, syms: {
         "ACME": {"price": 12.40, "change_pct": 1.8, "volume": 500_000, "name": "Acme Corp."},
         "DILU": {"price": 4.10, "change_pct": -18.2, "volume": 2_000_000, "name": "Dilu Inc."},
