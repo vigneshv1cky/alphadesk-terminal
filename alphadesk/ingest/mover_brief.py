@@ -849,7 +849,10 @@ def why_moving(
         fp_parts.append(f"i:{t.get('date')}:{t.get('insider')}:{val}")
         prompt_lines.append(f"[{sid}] FORM 4 INSIDER ({dt_s}): {desc.strip()}")
 
-    use_model = (model or "").strip() or ai_client.chat_model()
+    # Radar, Catalysts and Equity Overview "Why moving?" all run on
+    # `background_model()` (DeepSeek V4.1 Flash 1214: $100/$200 Go quota,
+    # 0-day ZDR) so auto-triggers and manual clicks share one unified cache.
+    use_model = (model or "").strip() or ai_client.background_model()
     ref_key = f"{sym}:{hashlib.sha1('|'.join(fp_parts).encode('utf-8')).hexdigest()[:16]}"
     cached = store.get_ai_cache(owner, CACHE_KIND, ref_key, use_model)
     if cached is not None:
