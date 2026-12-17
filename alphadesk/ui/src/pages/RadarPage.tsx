@@ -282,6 +282,18 @@ export default function RadarPage() {
                         </span>
                       )}
                       <span className="text-body font-bold tracking-ticker text-foreground">{r.symbol}</span>
+                      {r.latest_filing && (
+                        <a
+                          href={r.latest_filing.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={e => e.stopPropagation()}
+                          title={r.latest_filing.item_label ?? `SEC Form ${r.latest_filing.form}`}
+                          className="shrink-0 rounded-xs border border-border bg-panel px-1.5 py-0.5 text-label font-semibold text-foreground hover:border-accent"
+                        >
+                          {r.latest_filing.form}{r.latest_filing.items.length ? ` · ${r.latest_filing.items.join(",")}` : ""} ↗
+                        </a>
+                      )}
                       <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{r.name}</span>
                       {(r.price != null || r.change_pct != null) && (
                         <>
@@ -321,20 +333,8 @@ export default function RadarPage() {
                       </div>
                     )}
 
-                    {/* Instant catalyst line: AI brief if present, else SEC filing + latest headline */}
+                    {/* Instant catalyst line: AI brief if present, else latest headline (full width) */}
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-body leading-[1.45]">
-                      {r.latest_filing && (
-                        <a
-                          href={r.latest_filing.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={e => e.stopPropagation()}
-                          title={r.latest_filing.item_label ?? `SEC Form ${r.latest_filing.form}`}
-                          className="rounded-xs border border-border bg-panel px-1.5 py-0.5 text-label font-semibold text-foreground hover:border-accent"
-                        >
-                          {r.latest_filing.form}{r.latest_filing.items.length ? ` · ${r.latest_filing.items.join(",")}` : ""} ↗
-                        </a>
-                      )}
                       {b ? (
                         <span className="min-w-0 flex-1 text-foreground">
                           <span className="mr-1.5 text-label font-semibold text-accent-700">AI</span>
