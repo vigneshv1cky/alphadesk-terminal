@@ -333,14 +333,22 @@ def _accepted_at(raw: str | None, file_date: str | None = None) -> str | None:
     if not raw:
         return None
     try:
+        from datetime import timedelta
         from zoneinfo import ZoneInfo
         ny = ZoneInfo("America/New_York")
         instant = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         if instant.tzinfo is None:
             instant = instant.replace(tzinfo=timezone.utc)
-        if file_date and file_date[:10] == datetime.now(ny).date().isoformat():
-            # Same day: the digits are already market time.
-            return instant.replace(tzinfo=ny, microsecond=0).isoformat()
+        now_ny = datetime.now(ny)
+        if file_date and file_date[:10] == now_ny.date().isoformat():
+            # Same day: EDGAR sometimes puts ET digits with a "Z" suffix and
+            # sometimes sends true UTC (caught on Ultra Clean 2026-10-27 and
+            # AYTU 2026-12-17: 13:54:19Z at 10:52 AM ET became 1:54 PM ET!).
+            # When treating raw digits as NY lands in the future, it is
+            # unambiguously UTC — convert it properly.
+            as_ny = instant.replace(tzinfo=ny, microsecond=0)
+            if as_ny <= now_ny + timedelta(minutes=5):
+                return as_ny.isoformat()
         return instant.astimezone(ny).replace(microsecond=0).isoformat()
     except (ValueError, TypeError):
         return None

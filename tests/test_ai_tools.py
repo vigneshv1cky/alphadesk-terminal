@@ -782,3 +782,26 @@ def test_dilution_flag_and_catalyst_tag_helpers():
     assert mb.catalyst_tag_of(has_catalyst=False) == "no_news"
     assert mb.catalyst_tag_of(has_catalyst=True, is_halt=True) == "halt"
 
+
+def test_edgar_accepted_at_never_returns_future_same_day_clock(monkeypatch):
+    """AYTU regression (2026-12-17): at 10:52 AM ET, SEC EDGAR sent true UTC
+    '2026-12-17T13:54:19.000Z' (8:54 AM ET). Treating raw digits as NY produced
+    1:54 PM ET (3 hours in the future); _accepted_at must detect the future
+    clock and convert from UTC to 08:54:19-05:00."""
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+    from alphadesk.ingest import edgar
+
+    ny = ZoneInfo("America/New_York")
+    fake_now = _dt(2026, 12, 17, 10, 52, 0, tzinfo=ny)
+
+    class _FakeDateTime(_dt):
+        @classmethod
+        def now(cls, tz=None):
+            return fake_now if tz else fake_now.replace(tzinfo=None)
+
+    monkeypatch.setattr(edgar, "datetime", _FakeDateTime)
+    assert edgar._accepted_at("2026-12-17T13:54:19.000Z", "2026-12-17") == "2026-12-17T08:54:19-05:00"
+    # Past same-day local-ET-with-Z still keeps its digits (06:02 AM ET)
+    assert edgar._accepted_at("2026-12-17T06:02:45.000Z", "2026-12-17") == "2026-12-17T06:02:45-05:00"
+

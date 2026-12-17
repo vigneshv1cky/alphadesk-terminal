@@ -3,8 +3,6 @@ ai_audit_log table, per-account cleanup, and GET /api/ai/audit)."""
 
 from __future__ import annotations
 
-import base64
-import os
 import time
 
 from fastapi.testclient import TestClient
@@ -64,17 +62,13 @@ def test_deterministic_checks_catch_advice_missed_filing_quote_spam_and_unground
     assert ai_audit.deterministic_checks("why_moving", "KYTX", quoted_ok, analyst_src) == []
 
 
-def test_cross_model_auditor_logs_verdicts_and_serves_api(tmp_path, monkeypatch):
-    monkeypatch.setenv("ALPHADESK_DATA", str(tmp_path))
-    monkeypatch.setenv("ALPHADESK_VAULT_KEY", base64.b64encode(os.urandom(32)).decode())
+def test_cross_model_auditor_logs_verdicts_and_serves_api(store, monkeypatch):
     monkeypatch.setenv("ALPHADESK_AUTH", "off")
     monkeypatch.setenv("ALPHADESK_AI_API_KEY", "test-key")
     monkeypatch.delenv("ALPHADESK_AI_AUDIT", raising=False)
 
     ai_audit.reset_state()
     from alphadesk import ai_client
-    from alphadesk.ledger import store
-    store.init()
     uid = store.ensure_local_user()
 
     # Independent auditor must differ from writer
