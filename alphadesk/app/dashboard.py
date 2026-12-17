@@ -597,9 +597,21 @@ def api_symbol_why_moving_cached(symbol: str):
         raise HTTPException(401, "sign in required")
     if not ai_client.enabled():
         return {"brief": None}
-    by_sym = store.latest_ai_cache_by_symbol(owner, "why_moving", ai_client.chat_model(), limit=250)
+    by_sym = store.latest_ai_cache_by_symbol(owner, "why_moving", model=None, limit=250)
     hit = by_sym.get(sym)
-    return {"brief": {**hit, "cached": True} if hit else None}
+    if hit:
+        from alphadesk.ingest import mover_brief
+        out = {**hit, "cached": True}
+        if not out.get("dilution_flag"):
+            out["dilution_flag"] = mover_brief.detect_dilution_flag([], str(out.get("summary") or ""))
+        if not out.get("catalyst_tag"):
+            out["catalyst_tag"] = mover_brief.catalyst_tag_of(
+                has_catalyst=bool(out.get("has_catalyst")),
+                dilution_flag=out.get("dilution_flag"),
+                sources=out.get("sources"),
+            )
+        return {"brief": out}
+    return {"brief": None}
 
 
 @app.post("/api/symbol/{symbol}/why-moving")

@@ -369,11 +369,11 @@ def _build_snapshot(owner: str, cats: list[str], top: int) -> dict[str, Any]:
     except Exception as exc:
         log.debug("radar filings join skipped: %s", exc)
 
-    # Already-cached AI "Why moving?" briefs (one SQL query!)
+    # Already-cached AI "Why moving?" briefs across either Fast or Background model (one SQL query!)
     cached_briefs: dict[str, dict] = {}
     if owner and ai_client.enabled():
         try:
-            cached_briefs = store.latest_ai_cache_by_symbol(owner, mover_brief.CACHE_KIND, ai_client.chat_model())
+            cached_briefs = store.latest_ai_cache_by_symbol(owner, mover_brief.CACHE_KIND, model=None)
         except Exception as exc:
             log.debug("radar ai_cache read skipped: %s", exc)
 
@@ -401,15 +401,27 @@ def _build_snapshot(owner: str, cats: list[str], top: int) -> dict[str, Any]:
         row["latest_filing"] = _brief_filing(fil) if fil else None
         b = cached_briefs.get(sym)
         row["brief"] = b if b else None
-        # Instant dilution & catalyst scan tags (even before AI brief runs).
-        dil = (b.get("dilution_flag") if isinstance(b, dict) else None) or (
-            mover_brief.detect_dilution_flag([fil]) if fil else None
+        # Instant dilution & catalyst scan tags — also derived on read for
+        # legacy cached briefs (e.g. CNEY/YAAS offering briefs) so badges light
+        # up immediately without waiting for cache expiration.
+        b_text = ""
+        if isinstance(b, dict):
+            b_text = " ".join([str(b.get("summary") or ""), *(str(x.get("text") or "") for x in (b.get("bullets") or []) if isinstance(x, dict))])
+        dil = (b.get("dilution_flag") if isinstance(b, dict) else None) or mover_brief.detect_dilution_flag(
+            [fil] if fil else [], b_text,
         )
         row["dilution_flag"] = dil
-        row["catalyst_tag"] = (
-            (b.get("catalyst_tag") if isinstance(b, dict) else None)
-            or ("halt" if row["halted"] else "dilution" if dil else None)
-        )
+        if isinstance(b, dict) and b.get("catalyst_tag"):
+            row["catalyst_tag"] = b["catalyst_tag"]
+        elif isinstance(b, dict):
+            row["catalyst_tag"] = mover_brief.catalyst_tag_of(
+                has_catalyst=bool(b.get("has_catalyst")),
+                is_halt=bool(row["halted"]),
+                dilution_flag=dil,
+                sources=b.get("sources"),
+            )
+        else:
+            row["catalyst_tag"] = "halt" if row["halted"] else ("dilution" if dil else None)
 
     # Backfill blank Stock/ETF/Commodity rows via parallel Yahoo Finance RSS
     # (30-day window, explicit dates, 10-minute per-symbol memo, $0).

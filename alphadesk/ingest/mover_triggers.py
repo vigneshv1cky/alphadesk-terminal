@@ -26,10 +26,10 @@ from alphadesk import ai_client, identity
 
 log = logging.getLogger("alphadesk.mover_triggers")
 
-MIN_MOVE_PCT = 8.0
-MAX_WORKERS = 2
-MAX_PER_HOUR = 40
-MAX_BATCH = 12
+MIN_MOVE_PCT = 3.0
+MAX_WORKERS = 3
+MAX_PER_HOUR = 200
+MAX_BATCH = 40
 COOLDOWN_S = 1800.0        # 30 minutes per (owner, symbol)
 ACTIVE_WINDOW_S = 48 * 3600.0
 
@@ -135,6 +135,7 @@ def _run_one(owner: str, row: dict[str, Any]) -> None:
             change_pct=float(pct) if isinstance(pct, (int, float)) else None,
             halt_code=str(row.get("halt_code") or "").strip()[:16] or None,
             halt_reason=str(row.get("halt_reason") or "").strip()[:160] or None,
+            model=ai_client.background_model(),
         )
         if brief:
             radar.attach_cached_brief(owner, sym, brief)
@@ -167,7 +168,7 @@ def trigger_for_rows(
     if already_cached is None:
         try:
             from alphadesk.ledger import store
-            by_sym = store.latest_ai_cache_by_symbol(owner, "why_moving", ai_client.chat_model(), limit=250)
+            by_sym = store.latest_ai_cache_by_symbol(owner, "why_moving", model=None, limit=250)
             already_cached = set(by_sym.keys())
         except Exception:
             already_cached = set()

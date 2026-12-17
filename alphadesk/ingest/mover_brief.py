@@ -529,6 +529,7 @@ def why_moving(
     change_pct: float | None = None,
     halt_code: str | None = None,
     halt_reason: str | None = None,
+    model: str | None = None,
 ) -> dict[str, Any]:
     """Return a cached or freshly generated citation-linked catalyst brief for
     any stock, ETF, crypto, currency or commodity — including a plain-English
@@ -848,9 +849,9 @@ def why_moving(
         fp_parts.append(f"i:{t.get('date')}:{t.get('insider')}:{val}")
         prompt_lines.append(f"[{sid}] FORM 4 INSIDER ({dt_s}): {desc.strip()}")
 
-    model = ai_client.chat_model()
+    use_model = (model or "").strip() or ai_client.chat_model()
     ref_key = f"{sym}:{hashlib.sha1('|'.join(fp_parts).encode('utf-8')).hexdigest()[:16]}"
-    cached = store.get_ai_cache(owner, CACHE_KIND, ref_key, model)
+    cached = store.get_ai_cache(owner, CACHE_KIND, ref_key, use_model)
     if cached is not None:
         return {**cached, "cached": True}
 
@@ -878,7 +879,7 @@ def why_moving(
     user_msg = f"Symbol: {sym}\n{extra_ctx}\n{move_ctx}{quote_line}\nAvailable sources in the reader's terminal:\n" + "\n".join(prompt_lines)
     raw = ai_client.chat_json(
         [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": user_msg}],
-        model=model,
+        model=use_model,
         session_id=f"alphadesk-why-{sym}",
         max_tokens=1400,
     )
@@ -929,14 +930,14 @@ def why_moving(
         "sources": used_sources,
         "news_count": len(recent_news),
         "filing_count": len(recent_filings),
-        "model": model,
+        "model": use_model,
     }
-    store.set_ai_cache(owner, CACHE_KIND, ref_key, model, result)
+    store.set_ai_cache(owner, CACHE_KIND, ref_key, use_model, result)
     try:
         from alphadesk.ingest import ai_audit
         # Pass the complete `user_msg` (including observed move, ET clock, and
         # halt code/reason) so the auditor sees every fact the writer saw.
-        ai_audit.schedule_audit(owner, CACHE_KIND, sym, model, result, user_msg)
+        ai_audit.schedule_audit(owner, CACHE_KIND, sym, use_model, result, user_msg)
     except Exception:
         pass
     return {**result, "cached": False}

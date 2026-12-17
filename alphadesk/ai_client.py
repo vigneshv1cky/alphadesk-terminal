@@ -40,6 +40,7 @@ DEFAULT_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
 #     retention, tuned for financial research) for Company briefs, SEC filings,
 #     Exhibit 99.1 extraction and Earnings call transcript takeaways.
 DEFAULT_CHAT_MODEL = "deepseek-v4.1-flash-fast"
+DEFAULT_BG_MODEL = "deepseek-v4.1-flash"
 DEFAULT_DEEP_MODEL = "kimi-k3.1-pro"
 DEFAULT_EMBED_MODEL = "qwen3-embedding-8b"
 DEFAULT_DECISION_URL = "https://opencode.ai/inference/go/systemone/v1"
@@ -69,6 +70,12 @@ def base_url() -> str:
 
 def chat_model() -> str:
     return (os.environ.get("ALPHADESK_AI_MODEL") or DEFAULT_CHAT_MODEL).strip()
+
+
+def background_model() -> str:
+    """High-quota model for background auto-triggered Radar briefs
+    ($100/mo Go, $200/mo Go Plus, 0-day ZDR, ~10x runway vs Fast)."""
+    return (os.environ.get("ALPHADESK_AI_BG_MODEL") or DEFAULT_BG_MODEL).strip()
 
 
 def deep_model() -> str:

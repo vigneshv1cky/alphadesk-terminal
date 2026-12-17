@@ -15,15 +15,16 @@ from alphadesk.ingest import radar
 
 def test_select_candidates_prioritizes_halts_and_large_stock_movers():
     rows = [
-        {"symbol": "SMALL", "category": "stocks", "kind": "gainer", "change_pct": 4.2, "halted": False},
+        {"symbol": "TINY", "category": "stocks", "kind": "gainer", "change_pct": 1.8, "halted": False},
         {"symbol": "ETF1", "category": "etfs", "kind": "gainer", "change_pct": 25.0, "halted": False},
+        {"symbol": "MIDDN", "category": "stocks", "kind": "loser", "change_pct": -5.5, "halted": False},
         {"symbol": "BIGUP", "category": "stocks", "kind": "gainer", "change_pct": 18.5, "halted": False},
         {"symbol": "BIGDN", "category": "stocks", "kind": "loser", "change_pct": -32.0, "halted": False},
         {"symbol": "CACHED", "category": "stocks", "kind": "gainer", "change_pct": 90.0, "halted": False},
         {"symbol": "HALTED", "category": "stocks", "kind": "halt", "change_pct": 0.0, "halted": True},
     ]
     picked = mt.select_candidates(rows, already_cached={"CACHED"})
-    assert [r["symbol"] for r in picked] == ["HALTED", "BIGDN", "BIGUP"]
+    assert [r["symbol"] for r in picked] == ["HALTED", "BIGDN", "BIGUP", "MIDDN"]
 
 
 def test_trigger_for_rows_respects_kill_switch_cooldown_and_attaches_to_radar(tmp_path, monkeypatch):

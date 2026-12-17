@@ -2798,15 +2798,23 @@ def set_ai_cache(owner: str, kind: str, ref_key: str, model: str, payload: dict)
             (owner, kind, ref_key, model, raw, now))
 
 
-def latest_ai_cache_by_symbol(owner: str, kind: str, model: str, limit: int = 300) -> dict[str, dict]:
+def latest_ai_cache_by_symbol(owner: str, kind: str, model: str | None = None, limit: int = 300) -> dict[str, dict]:
     """Newest cached AI payload per symbol prefix (`SYM:...`) for `owner` and
-    `kind` — one SQL read so Radar never fires N+1 queries."""
+    `kind` — one SQL read so Radar never fires N+1 queries. When `model` is
+    None, returns the newest cached entry regardless of which model wrote it."""
     with _connect() as conn:
-        rows = conn.execute(
-            "SELECT ref_key, payload, created_at FROM ai_cache"
-            " WHERE owner=? AND kind=? AND model=?"
-            " ORDER BY created_at DESC LIMIT ?",
-            (owner, kind, model, limit)).fetchall()
+        if model:
+            rows = conn.execute(
+                "SELECT ref_key, payload, created_at FROM ai_cache"
+                " WHERE owner=? AND kind=? AND model=?"
+                " ORDER BY created_at DESC LIMIT ?",
+                (owner, kind, model, limit)).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT ref_key, payload, created_at FROM ai_cache"
+                " WHERE owner=? AND kind=?"
+                " ORDER BY created_at DESC LIMIT ?",
+                (owner, kind, limit)).fetchall()
     out: dict[str, dict] = {}
     for r in rows:
         sym = str(r["ref_key"] or "").split(":", 1)[0].upper()
