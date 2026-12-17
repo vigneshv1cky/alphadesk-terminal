@@ -151,15 +151,22 @@ def chat(
     effort: str | None = None,
 ) -> str:
     """Run one OpenAI-compatible chat completion and return its text content."""
+    use_effort = reasoning_effort() if effort is None else effort
+    use_reasoning = bool(use_effort and use_effort not in ("off", "false", "0", "none"))
+    # Reasoning models count internal thinking tokens against `max_tokens`
+    # (2026-12-17, caught on FBYD with DeepSeek V4.1 Flash Fast spending all
+    # 1,400 tokens on reasoning -> finish_reason="length", content=""). Raising
+    # the floor costs $0 when the model finishes early and prevents empty
+    # responses on long prompts.
+    eff_max = max(max_tokens, 3200) if use_reasoning else max_tokens
     payload: dict[str, Any] = {
         "model": model or chat_model(),
         "messages": messages,
-        "max_tokens": max_tokens,
+        "max_tokens": eff_max,
         "temperature": temperature,
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
-    use_effort = reasoning_effort() if effort is None else effort
     if use_effort and use_effort not in ("off", "false", "0"):
         payload["reasoning_effort"] = use_effort
     try:
@@ -176,7 +183,22 @@ def chat(
     msg = choices[0].get("message") or {}
     text = (msg.get("content") or "").strip()
     if not text:
-        raise AIError("AI response was empty")
+        # Auto-retry once without reasoning tokens if the model exhausted
+        # max_tokens inside reasoning_content (finish_reason == "length").
+        retry_payload = {**payload, "max_tokens": max(eff_max * 2, 4096), "reasoning_effort": "none"}
+        try:
+            data2 = _post_json(f"{base_url()}/chat/completions", retry_payload, timeout=CHAT_TIMEOUT_S, session_id=session_id)
+        except AIError as exc:
+            if "HTTP 400" in str(exc) or "HTTP 422" in str(exc):
+                retry_payload.pop("reasoning_effort", None)
+                data2 = _post_json(f"{base_url()}/chat/completions", retry_payload, timeout=CHAT_TIMEOUT_S, session_id=session_id)
+            else:
+                raise
+        c2 = data2.get("choices") or []
+        msg2 = (c2[0].get("message") or {}) if (c2 and isinstance(c2[0], dict)) else {}
+        text = (msg2.get("content") or "").strip()
+        if not text:
+            raise AIError("AI response was empty")
     return text
 
 

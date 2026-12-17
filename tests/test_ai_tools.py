@@ -748,3 +748,23 @@ def test_why_moving_reads_recent_6k_even_with_multiple_news_stories(tmp_path, mo
     assert dec15["pct"] == 59.0 and dec15["rel_vol"] > 100.0
     assert kctx["rel_vol"] > 10.0  # median baseline (~48K), not distorted mean (~526K)
 
+
+def test_ai_client_retries_when_reasoning_exhausts_max_tokens(monkeypatch):
+    """FBYD regression (2026-12-17): reasoning models can spend all max_tokens
+    on internal reasoning and return content=''. ai_client.chat must raise the
+    reasoning token floor (>= 3200) and retry once with reasoning_effort='none'
+    if content is still empty."""
+    from alphadesk import ai_client
+    monkeypatch.setenv("ALPHADESK_AI_API_KEY", "test-key")
+    seen: list[dict] = []
+    def fake_post(url, payload, **kw):
+        seen.append(dict(payload))
+        if len(seen) == 1:
+            return {"choices": [{"finish_reason": "length", "message": {"content": "", "reasoning": "thinking..."}}]}
+        return {"choices": [{"finish_reason": "stop", "message": {"content": '{"summary":"Recovered cleanly"}'}}]}
+    monkeypatch.setattr(ai_client, "_post_json", fake_post)
+    out = ai_client.chat([{"role": "user", "content": "hi"}], max_tokens=1400, json_mode=True)
+    assert out == '{"summary":"Recovered cleanly"}'
+    assert seen[0]["max_tokens"] == 3200
+    assert seen[1]["reasoning_effort"] == "none" and seen[1]["max_tokens"] >= 4096
+
