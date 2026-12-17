@@ -604,6 +604,20 @@ def _build(router, key: str, cat: str, top: int, mp: float, ml_floor: tuple[Opti
         if len(_cache) > 2048:
             _cache.clear()
         _cache[key] = (time.time(), result)
+    # Event-triggered catalyst briefing on top >= 8% stock movers (2026-12-17).
+    if cat == "stocks" and getattr(router, "uid", None):
+        try:
+            from alphadesk.ingest import mover_triggers
+            cand = []
+            for t in tabs:
+                if t.get("id") in ("gainers", "losers"):
+                    k_lbl = "gainer" if t["id"] == "gainers" else "loser"
+                    for r in (t.get("rows") or [])[:20]:
+                        cand.append({"symbol": r["symbol"], "category": "stocks", "kind": k_lbl, "change_pct": r.get("change_pct")})
+            if cand:
+                mover_triggers.trigger_for_rows(router.uid, cand)
+        except Exception:
+            pass
     return result
 
 

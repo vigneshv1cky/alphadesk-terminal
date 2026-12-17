@@ -582,6 +582,26 @@ def api_filing_explain(body: dict):
         raise HTTPException(503, str(exc)) from None
 
 
+@app.get("/api/symbol/{symbol}/why-moving")
+def api_symbol_why_moving_cached(symbol: str):
+    """Return an already-cached catalyst brief for `symbol` if one exists
+    (zero AI calls). Lets Equity Overview show auto-triggered briefs in 0 ms."""
+    from alphadesk import ai_client
+    from alphadesk.identity import request_user
+    from alphadesk.ledger import store
+    sym = "".join(c for c in symbol.upper() if c.isalnum() or c in ".-^=/")[:16]
+    if not sym:
+        raise HTTPException(400, "bad symbol")
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    if not ai_client.enabled():
+        return {"brief": None}
+    by_sym = store.latest_ai_cache_by_symbol(owner, "why_moving", ai_client.chat_model(), limit=250)
+    hit = by_sym.get(sym)
+    return {"brief": {**hit, "cached": True} if hit else None}
+
+
 @app.post("/api/symbol/{symbol}/why-moving")
 def api_symbol_why_moving(symbol: str, body: dict | None = Body(default=None)):
     """On-demand catalyst brief grounded in the reader's news, semantic

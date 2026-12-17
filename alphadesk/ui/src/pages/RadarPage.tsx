@@ -92,11 +92,13 @@ export default function RadarPage() {
   const batchCancel = useRef(false)
 
   const radar = useQuery({
-    queryKey: ["radar", 12],
+    queryKey: ["radar", 20],
     queryFn: ({ signal }) => on(signal).radar(20),
-    refetchInterval: 45_000,
+    // Poll quickly while event-triggered mover briefs are completing in the
+    // background so rows fill in automatically without clicking.
+    refetchInterval: q => ((q.state.data?.auto_brief?.queued ?? 0) > 0 ? 4_000 : 45_000),
     refetchIntervalInBackground: true,
-    staleTime: 20_000,
+    staleTime: 3_000,
     retry: false,
   })
 
@@ -187,7 +189,7 @@ export default function RadarPage() {
           span={picked ? 7 : 12}
           title="Live catalyst radar"
           subtitle={radar.data
-            ? `${filtered.length} shown · halts, gainers & losers across ${radar.data.categories.length} markets · updated ${newsTime(radar.data.updated_at)}`
+            ? `${filtered.length} shown · halts, gainers & losers across ${radar.data.categories.length} markets · updated ${newsTime(radar.data.updated_at)}${(radar.data.auto_brief?.queued ?? 0) > 0 ? ` · auto-briefing ${radar.data.auto_brief?.queued}` : ""}`
             : "watching halts, gainers and losers"}
           scroll="calc(100vh - 217px)"
           toolbarWraps
