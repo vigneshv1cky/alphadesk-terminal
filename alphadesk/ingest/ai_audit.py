@@ -328,10 +328,24 @@ def _run_llm_audit(
     verdict = _verdict_from_issues(issues, llm_verdict)
     snippet = str(output.get("summary") or output.get("answer") or output.get("overview")
                   or output.get("setup_summary") or output.get("headline") or "").strip()[:280]
+    _emit_audit_log(verdict, kind, symbol, writer_model, used_auditor, issues)
     try:
         store.record_ai_audit(owner, kind, symbol, writer_model, used_auditor, verdict, issues, snippet)
     except Exception as exc:
         log.debug("failed to store ai audit row: %s", exc)
+
+
+def _emit_audit_log(
+    verdict: str, kind: str, symbol: str, writer_model: str, auditor_model: str, issues: list[dict],
+) -> None:
+    if verdict == "fail":
+        summary = "; ".join(f"{i.get('category')}: {i.get('detail')}" for i in issues[:3])[:300]
+        log.warning("ai_audit FAIL %s (%s) %s->%s: %s", symbol, kind, writer_model, auditor_model, summary)
+    elif verdict == "warn":
+        cats = ",".join(str(i.get("category") or "") for i in issues[:3])
+        log.info("ai_audit WARN %s (%s) %s->%s [%s]", symbol, kind, writer_model, auditor_model, cats)
+    else:
+        log.info("ai_audit PASS %s (%s) %s->%s", symbol, kind, writer_model, auditor_model)
 
 
 def schedule_audit(
@@ -370,6 +384,7 @@ def schedule_audit(
     verdict = _verdict_from_issues(det_issues)
     snippet = str(output.get("summary") or output.get("answer") or output.get("overview")
                   or output.get("setup_summary") or output.get("headline") or "").strip()[:280]
+    _emit_audit_log(verdict, kind, symbol, writer_model, "rules", det_issues)
     try:
         store.record_ai_audit(owner, kind, symbol, writer_model, "rules", verdict, det_issues, snippet)
     except Exception as exc:

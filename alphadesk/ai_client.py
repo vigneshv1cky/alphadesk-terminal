@@ -25,6 +25,7 @@ import logging
 import math
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -176,6 +177,7 @@ def chat(
         payload["response_format"] = {"type": "json_object"}
     if use_effort and use_effort not in ("off", "false", "0"):
         payload["reasoning_effort"] = use_effort
+    t0 = time.monotonic()
     try:
         data = _post_json(f"{base_url()}/chat/completions", payload, timeout=CHAT_TIMEOUT_S, session_id=session_id)
     except AIError as exc:
@@ -192,6 +194,8 @@ def chat(
     if not text:
         # Auto-retry once without reasoning tokens if the model exhausted
         # max_tokens inside reasoning_content (finish_reason == "length").
+        log.warning("ai_client empty content on %s (finish=%s, session=%s) — retrying without reasoning",
+                    payload["model"], choices[0].get("finish_reason"), session_id)
         retry_payload = {**payload, "max_tokens": max(eff_max * 2, 4096), "reasoning_effort": "none"}
         try:
             data2 = _post_json(f"{base_url()}/chat/completions", retry_payload, timeout=CHAT_TIMEOUT_S, session_id=session_id)
@@ -206,6 +210,9 @@ def chat(
         text = (msg2.get("content") or "").strip()
         if not text:
             raise AIError("AI response was empty")
+    elapsed = time.monotonic() - t0
+    if elapsed >= 8.0:
+        log.warning("ai_client slow call: %.1fs model=%s session=%s", elapsed, payload["model"], session_id)
     return text
 
 
