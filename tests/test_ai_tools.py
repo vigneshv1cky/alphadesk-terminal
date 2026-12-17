@@ -768,3 +768,17 @@ def test_ai_client_retries_when_reasoning_exhausts_max_tokens(monkeypatch):
     assert seen[0]["max_tokens"] == 3200
     assert seen[1]["reasoning_effort"] == "none" and seen[1]["max_tokens"] >= 4096
 
+
+def test_dilution_flag_and_catalyst_tag_helpers():
+    from alphadesk.ingest import mover_brief as mb
+    d1 = mb.detect_dilution_flag([{"form": "424B5", "filing_date": "2026-12-12", "url": "https://sec.gov/424b5.htm"}])
+    assert d1 is not None and d1["label"] == "Dilution · 424B5" and d1["url"] == "https://sec.gov/424b5.htm"
+    d2 = mb.detect_dilution_flag([], "Company issued a $1M convertible note and prospectus for resale.")
+    assert d2 is not None and d2["label"] == "Dilution risk"
+    assert mb.detect_dilution_flag([{"form": "8-K", "filing_date": "2026-12-12"}], "Company won a commercial contract.") is None
+    assert mb.catalyst_tag_of(has_catalyst=True, sources=[{"kind": "news"}]) == "catalyst"
+    assert mb.catalyst_tag_of(has_catalyst=True, sources=[{"kind": "filing"}]) == "filing"
+    assert mb.catalyst_tag_of(has_catalyst=False, dilution_flag=d1) == "dilution"
+    assert mb.catalyst_tag_of(has_catalyst=False) == "no_news"
+    assert mb.catalyst_tag_of(has_catalyst=True, is_halt=True) == "halt"
+

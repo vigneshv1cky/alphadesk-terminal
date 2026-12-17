@@ -114,6 +114,10 @@ def _fill_missing_headlines(rows: list[dict[str, Any]], floor_ts: float, *, allo
         if story:
             r["latest_news"] = story
 
+# Default Radar scope (2026-12-17, the owner): US stocks + live Nasdaq halts
+# only (ETFs, crypto, currencies and commodities stay on /markets). Explicit
+# `categories=[...]` still works for tests or callers requesting another market.
+DEFAULT_CATEGORIES = ("stocks",)
 CATEGORIES = ("stocks", "etfs", "crypto", "currencies", "commodities")
 CAT_LABEL = {
     "stocks": "Stocks",
@@ -192,6 +196,10 @@ def attach_cached_brief(owner: str, symbol: str, brief: dict[str, Any]) -> None:
             for r in payload.get("rows") or []:
                 if str(r.get("symbol") or "").upper() == sym:
                     r["brief"] = brief
+                    if brief.get("catalyst_tag"):
+                        r["catalyst_tag"] = brief["catalyst_tag"]
+                    if brief.get("dilution_flag") and not r.get("dilution_flag"):
+                        r["dilution_flag"] = brief["dilution_flag"]
 
 
 def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 20,
@@ -200,9 +208,9 @@ def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 20,
     fresh / 5m stale-while-revalidate memory cache so navigating to /radar
     answers in milliseconds."""
     from alphadesk.ingest import mover_triggers
-    cats = [c for c in (categories or list(CATEGORIES)) if c in CATEGORIES]
+    cats = [c for c in (categories or list(DEFAULT_CATEGORIES)) if c in CATEGORIES]
     if not cats:
-        cats = list(CATEGORIES)
+        cats = list(DEFAULT_CATEGORIES)
     top = max(4, min(int(top or 20), 50))
     key = (owner, tuple(cats), top)
 
@@ -393,6 +401,15 @@ def _build_snapshot(owner: str, cats: list[str], top: int) -> dict[str, Any]:
         row["latest_filing"] = _brief_filing(fil) if fil else None
         b = cached_briefs.get(sym)
         row["brief"] = b if b else None
+        # Instant dilution & catalyst scan tags (even before AI brief runs).
+        dil = (b.get("dilution_flag") if isinstance(b, dict) else None) or (
+            mover_brief.detect_dilution_flag([fil]) if fil else None
+        )
+        row["dilution_flag"] = dil
+        row["catalyst_tag"] = (
+            (b.get("catalyst_tag") if isinstance(b, dict) else None)
+            or ("halt" if row["halted"] else "dilution" if dil else None)
+        )
 
     # Backfill blank Stock/ETF/Commodity rows via parallel Yahoo Finance RSS
     # (30-day window, explicit dates, 10-minute per-symbol memo, $0).

@@ -195,9 +195,40 @@ export function EquityOverview() {
         )}
         {activeBrief && (
           <div className="mt-2.5 rounded-md border border-card-border bg-panel px-3 py-2.5 text-body">
-            <div className="mb-1.5 flex items-center justify-between gap-2 text-caption text-muted-foreground">
-              <span className="font-semibold text-foreground">
-                Catalyst brief · {activeBrief.news_count} news · {activeBrief.filing_count} filings
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground">
+              <span className="flex flex-wrap items-center gap-1.5 font-semibold text-foreground">
+                <span>Catalyst brief · {activeBrief.news_count} news · {activeBrief.filing_count} filings</span>
+                {activeBrief.catalyst_tag === "catalyst" && (
+                  <span className="rounded-xs border border-gain/30 bg-gain/15 px-1.5 py-0.5 text-label font-semibold text-gain">
+                    Fresh catalyst
+                  </span>
+                )}
+                {activeBrief.catalyst_tag === "filing" && (
+                  <span className="rounded-xs border border-accent/30 bg-accent/10 px-1.5 py-0.5 text-label font-semibold text-accent-700">
+                    SEC filing
+                  </span>
+                )}
+                {activeBrief.catalyst_tag === "no_news" && (
+                  <span className="rounded-xs border border-border bg-foreground/5 px-1.5 py-0.5 text-label font-semibold text-muted-foreground">
+                    No fresh news
+                  </span>
+                )}
+                {activeBrief.dilution_flag?.present && (
+                  activeBrief.dilution_flag.url ? (
+                    <a
+                      href={activeBrief.dilution_flag.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-xs border border-loss/40 bg-loss/15 px-1.5 py-0.5 text-label font-semibold text-loss hover:underline"
+                    >
+                      {activeBrief.dilution_flag.label} ↗
+                    </a>
+                  ) : (
+                    <span className="rounded-xs border border-loss/40 bg-loss/15 px-1.5 py-0.5 text-label font-semibold text-loss">
+                      {activeBrief.dilution_flag.label}
+                    </span>
+                  )
+                )}
               </span>
               <button type="button" aria-label="Close brief" onClick={() => { setBrief(null); setDismissed(q.symbol) }}
                       className="text-muted-foreground hover:text-foreground">

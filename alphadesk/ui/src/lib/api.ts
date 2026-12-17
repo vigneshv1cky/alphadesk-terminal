@@ -640,9 +640,19 @@ export interface MoverBriefSource {
   accession?: string
 }
 
+export interface DilutionFlag {
+  present: boolean
+  label: string
+  form?: string
+  date?: string
+  url?: string
+}
+
 export interface MoverBrief {
   symbol: string
   has_catalyst: boolean
+  catalyst_tag?: "halt" | "dilution" | "catalyst" | "filing" | "no_news" | null
+  dilution_flag?: DilutionFlag | null
   summary: string
   timing?: string | null
   why_direction?: string | null
@@ -1512,6 +1522,8 @@ export interface RadarRow {
     item_label?: string | null
   } | null
   brief?: MoverBrief | null
+  catalyst_tag?: "halt" | "dilution" | "catalyst" | "filing" | "no_news" | null
+  dilution_flag?: DilutionFlag | null
 }
 
 export interface RadarSnapshot {

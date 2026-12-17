@@ -22,25 +22,14 @@ import { cn } from "@/lib/utils"
  * AI calls on load. Per-row "Why?" and deliberate "Brief top 10" trigger
  * grounded multi-asset briefs on demand (never unattended background calls). */
 
-type KindFilter = "all" | "halt" | "gainer" | "loser"
-type CategoryFilter = "all" | "stocks" | "etfs" | "crypto" | "currencies" | "commodities"
+type KindFilter = "all" | "halt" | "gainer" | "loser" | "dilution"
 
-const CAT_BADGE: Record<string, string> = {
-  stocks: "STK",
-  etfs: "ETF",
-  crypto: "CRY",
-  currencies: "FX",
-  commodities: "CMD",
+function catalystPill(tag: string | null | undefined): { label: string; cls: string } | null {
+  if (tag === "catalyst") return { label: "Fresh catalyst", cls: "border-gain/30 bg-gain/15 text-gain" }
+  if (tag === "filing") return { label: "SEC filing", cls: "border-accent/30 bg-accent/10 text-accent-700" }
+  if (tag === "no_news") return { label: "No fresh news", cls: "border-border bg-foreground/5 text-muted-foreground" }
+  return null
 }
-
-const CAT_OPTIONS: { id: CategoryFilter; label: string }[] = [
-  { id: "all", label: "All categories" },
-  { id: "stocks", label: "Stocks" },
-  { id: "etfs", label: "ETFs" },
-  { id: "crypto", label: "Crypto" },
-  { id: "currencies", label: "Currencies" },
-  { id: "commodities", label: "Commodities" },
-]
 
 function fmtPrice(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return "—"
@@ -82,7 +71,6 @@ export default function RadarPage() {
   const aiOn = Boolean(userKeys?.ai_enabled)
 
   const [kind, setKind] = useState<KindFilter>("all")
-  const [category, setCategory] = useState<CategoryFilter>("all")
   const [query, setQuery] = useState("")
   const [pickedKey, setPickedKey] = useState<string | null>(null)
   const [briefs, setBriefs] = useState<Record<string, MoverBrief>>({})
@@ -109,18 +97,24 @@ export default function RadarPage() {
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return allRows.filter(r => {
+      const b = briefs[r.symbol] ?? r.brief
+      const dil = b?.dilution_flag ?? r.dilution_flag
       if (kind === "halt" && !r.halted) return false
       if (kind === "gainer" && r.kind !== "gainer") return false
       if (kind === "loser" && r.kind !== "loser") return false
-      if (category !== "all" && r.category !== category) return false
+      if (kind === "dilution" && !dil?.present) return false
       if (needle) {
-        const b = briefs[r.symbol] ?? r.brief
         const blob = `${r.symbol} ${r.name ?? ""} ${r.latest_news?.title ?? ""} ${r.halt_reason ?? ""} ${b?.summary ?? ""}`.toLowerCase()
         if (!blob.includes(needle)) return false
       }
       return true
     })
-  }, [allRows, kind, category, query, briefs])
+  }, [allRows, kind, query, briefs])
+
+  const dilutionCount = useMemo(
+    () => allRows.filter(r => (briefs[r.symbol]?.dilution_flag ?? r.brief?.dilution_flag ?? r.dilution_flag)?.present).length,
+    [allRows, briefs],
+  )
 
   const rowKey = (r: RadarRow) => `${r.category}:${r.symbol}`
   const picked = useMemo(
@@ -189,32 +183,25 @@ export default function RadarPage() {
           span={picked ? 7 : 12}
           title="Live catalyst radar"
           subtitle={radar.data
-            ? `${filtered.length} shown · halts, gainers & losers across ${radar.data.categories.length} markets · updated ${newsTime(radar.data.updated_at)}${(radar.data.auto_brief?.queued ?? 0) > 0 ? ` · auto-briefing ${radar.data.auto_brief?.queued}` : ""}`
-            : "watching halts, gainers and losers"}
+            ? `${filtered.length} stocks · halts, gainers & losers · updated ${newsTime(radar.data.updated_at)}${(radar.data.auto_brief?.queued ?? 0) > 0 ? ` · auto-briefing ${radar.data.auto_brief?.queued}` : ""}`
+            : "watching stock halts, gainers and losers"}
           scroll="calc(100vh - 217px)"
           toolbarWraps
           toolbar={(
             <>
-              <div className="inline-flex items-center gap-1">
+              <div className="inline-flex flex-wrap items-center gap-1">
                 {([
                   ["all", `All · ${counts.total}`],
                   ["halt", `Halts · ${counts.halts}`],
                   ["gainer", `Gainers · ${counts.gainers}`],
                   ["loser", `Losers · ${counts.losers}`],
+                  ...(dilutionCount > 0 ? [["dilution", `Dilution · ${dilutionCount}`] as [KindFilter, string]] : []),
                 ] as [KindFilter, string][]).map(([id, label]) => (
                   <Btn key={id} variant="ghost" active={kind === id} onClick={() => setKind(id)}>
                     {label}
                   </Btn>
                 ))}
               </div>
-              <select
-                value={category}
-                onChange={e => setCategory(e.target.value as CategoryFilter)}
-                aria-label="Category"
-                className="h-[28px] border border-border bg-panel px-1.5 text-caption text-foreground"
-              >
-                {CAT_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
               <input
                 value={query}
                 onChange={e => setQuery(e.target.value)}
@@ -272,9 +259,6 @@ export default function RadarPage() {
                     )}
                   >
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                      <span className="rounded-xs border border-border px-1 text-label font-medium text-muted-foreground">
-                        {CAT_BADGE[r.category] ?? r.category.toUpperCase()}
-                      </span>
                       {r.halted && (
                         <span className="rounded-xs bg-accent px-1.5 text-label font-bold text-background"
                               title={r.halt_reason ?? "Trading halted"}>
@@ -294,6 +278,41 @@ export default function RadarPage() {
                           {r.latest_filing.form}{r.latest_filing.items.length ? ` · ${r.latest_filing.items.join(",")}` : ""} ↗
                         </a>
                       )}
+                      {(() => {
+                        const dil = b?.dilution_flag ?? r.dilution_flag
+                        const tag = b?.catalyst_tag ?? r.catalyst_tag ?? (b ? (b.has_catalyst ? "catalyst" : "no_news") : null)
+                        const cp = catalystPill(tag)
+                        return (
+                          <>
+                            {dil?.present && (
+                              dil.url ? (
+                                <a
+                                  href={dil.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={e => e.stopPropagation()}
+                                  title={`Active offering / dilution filing (${dil.form || "SEC"}${dil.date ? ` · ${dil.date}` : ""})`}
+                                  className="shrink-0 rounded-xs border border-loss/40 bg-loss/15 px-1.5 py-0.5 text-label font-semibold text-loss hover:underline"
+                                >
+                                  {dil.label} ↗
+                                </a>
+                              ) : (
+                                <span
+                                  title="Offering, convertible note, or share-supply dilution noted in filing/brief"
+                                  className="shrink-0 rounded-xs border border-loss/40 bg-loss/15 px-1.5 py-0.5 text-label font-semibold text-loss"
+                                >
+                                  {dil.label}
+                                </span>
+                              )
+                            )}
+                            {cp && (
+                              <span className={cn("shrink-0 rounded-xs border px-1.5 py-0.5 text-label font-semibold", cp.cls)}>
+                                {cp.label}
+                              </span>
+                            )}
+                          </>
+                        )
+                      })()}
                       <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{r.name}</span>
                       {(r.price != null || r.change_pct != null) && (
                         <>

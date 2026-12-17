@@ -235,7 +235,70 @@ _EXCERPT_FORMS = frozenset({
     "SC 13D", "SC 13D/A", "SC 13G", "13D", "13D/A", "13G",
     "EFFECT", "POS AM", "RW", "25", "25-NSE", "10-Q", "10-K",
 })
+_DILUTION_FORMS = frozenset({
+    "424B3", "424B4", "424B5", "S-3", "S-3/A", "S-3ASR", "F-3", "F-3/A",
+    "F-3ASR", "S-1", "S-1/A", "F-1", "F-1/A", "POS AM", "EFFECT",
+})
+_DILUTION_TEXT_RE = re.compile(
+    r"\b(?:at-the-market\s+offering|atm\s+offering|registered\s+direct\s+offering|"
+    r"public\s+offering\s+of|secondary\s+offering|prospectus\s+(?:supplement|for\s+resale)|"
+    r"convertible\s+(?:note|debenture|preferred)|shelf\s+registration|"
+    r"equity\s+line\s+of\s+credit|resale\s+of\s+up\s+to|warrant\s+inducement|"
+    r"private\s+placement\s+of|offering\s+closed|reverse\s+(?:stock\s+)?split)\b",
+    re.I,
+)
 _EXCERPT_ANCHOR = re.compile(r"(?:\[EXHIBIT|EXPLANATORY NOTE|Item\s+\d+\.\d+|PRESS RELEASE|HIGHLIGHTS)", re.I)
+
+
+def detect_dilution_flag(filings: list[dict[str, Any]], brief_text: str = "") -> dict[str, Any] | None:
+    """Detect active share-supply / dilution filings (424B5, S-3, F-3, S-1,
+    resale/convertible offerings) deterministically from recent SEC filings or
+    explicit offering language in the brief (2026-12-17, the owner). Pure."""
+    for f in filings or []:
+        if not isinstance(f, dict):
+            continue
+        form = str(f.get("form") or "").upper().strip()
+        if form in _DILUTION_FORMS:
+            fd = str(f.get("filing_date") or f.get("file_date") or "")[:10]
+            return {
+                "present": True,
+                "label": f"Dilution · {form}",
+                "form": form,
+                "date": fd,
+                "url": str(f.get("url") or ""),
+            }
+    m = _DILUTION_TEXT_RE.search(brief_text or "")
+    if m:
+        return {
+            "present": True,
+            "label": "Dilution risk",
+            "form": "",
+            "date": "",
+            "url": "",
+            "match": m.group(0),
+        }
+    return None
+
+
+def catalyst_tag_of(
+    *,
+    has_catalyst: bool,
+    is_halt: bool = False,
+    dilution_flag: dict[str, Any] | None = None,
+    sources: list[dict[str, Any]] | None = None,
+) -> str:
+    """Compact 1-word scan tag for Radar & Equity Overview pills:
+    'halt' | 'dilution' | 'catalyst' | 'filing' | 'no_news'. Pure."""
+    if is_halt:
+        return "halt"
+    if dilution_flag and dilution_flag.get("present") and not has_catalyst:
+        return "dilution"
+    if has_catalyst:
+        kinds = {str(s.get("kind") or "") for s in (sources or []) if isinstance(s, dict)}
+        if "filing" in kinds and "news" not in kinds:
+            return "filing"
+        return "catalyst"
+    return "no_news"
 
 
 def _fmt_et(ts: str | None) -> str:
@@ -509,6 +572,7 @@ def why_moving(
     news_batches: list[list[dict]] = []
     backdrop_news: list[dict] = []
     recent_filings: list[dict] = []
+    dilution_filings: list[dict] = []
     recent_insiders: list[dict] = []
     underlying_sym: str | None = None
     is_big_move = (
@@ -570,18 +634,21 @@ def why_moving(
         if not any(news_batches):
             news_batches.append([a for a in direct_all if (a.get("published_at") or "") >= wide_cutoff])
 
-        # 4. Recent SEC filings (14d) for the symbol (or underlying stock of a single-stock ETF)
+        # 4. Recent SEC filings (14d for catalyst brief, 30d scan for active
+        #    offering/shelf dilution flags — zero extra EDGAR HTTP calls).
+        dilution_filings: list[dict] = []
+        dilution_cutoff = (now.date() - timedelta(days=30)).isoformat()
         for target_sym in ([sym, underlying_sym] if underlying_sym else [sym]):
             try:
-                for f in edgar.recent_filings(target_sym, limit=8) or []:
+                for f in edgar.recent_filings(target_sym, limit=12) or []:
                     fd = str(f.get("filing_date") or f.get("file_date") or "")[:10]
-                    if fd and fd >= filing_cutoff:
+                    if fd and fd >= dilution_cutoff and str(f.get("form") or "").upper() in _DILUTION_FORMS:
+                        dilution_filings.append(f)
+                    if fd and fd >= filing_cutoff and len(recent_filings) < 6:
                         recent_filings.append(f)
-                    if len(recent_filings) >= 6:
-                        break
             except Exception:
                 pass
-            if recent_filings:
+            if recent_filings or dilution_filings:
                 break
 
         # 5. EXHAUSTIVE CATALYST SEARCH ON MOVES (2026-12-14, the owner: "if
@@ -628,11 +695,14 @@ def why_moving(
     # immediately with zero AI calls; otherwise report no recent news/filings.
     is_halt = (kind == "halt") or bool(halt_code)
     if not recent_news and not recent_filings and not backdrop_news and not recent_insiders:
+        dil_empty = detect_dilution_flag(dilution_filings)
         if is_halt:
             tag = f"{halt_code}: {halt_reason}" if (halt_code and halt_reason) else (halt_code or halt_reason or "exchange halt")
             return {
                 "symbol": sym,
                 "has_catalyst": True,
+                "catalyst_tag": "halt",
+                "dilution_flag": dil_empty,
                 "summary": f"Trading in {asset_label} is halted ({tag}). No news headline or SEC filing has landed in your feeds yet.",
                 "why_direction": explain_halt(halt_code, halt_reason),
                 "bullets": [],
@@ -644,6 +714,8 @@ def why_moving(
         return {
             "symbol": sym,
             "has_catalyst": False,
+            "catalyst_tag": "dilution" if dil_empty else "no_news",
+            "dilution_flag": dil_empty,
             "summary": f"No recent news in your feeds (last {WIDE_NEWS_DAYS}d) or SEC filings (last {FILING_DAYS}d) were found for {asset_label}.",
             "why_direction": None,
             "bullets": [],
@@ -661,7 +733,7 @@ def why_moving(
         else "down" if (kind == "loser" or (isinstance(change_pct, (int, float)) and change_pct < 0))
         else "flat"
     )
-    fp_parts: list[str] = ["v13", sym, asset_kind, dir_tag, str(halt_code or "")]
+    fp_parts: list[str] = ["v14", sym, asset_kind, dir_tag, str(halt_code or "")]
 
     # [P1] Real price & volume context (5-session prior move, relative volume
     # vs 20-day median, 20-day range, and day-by-day recent moves). Deliberately
@@ -835,14 +907,26 @@ def why_moving(
     if is_halt and not why_dir:
         why_dir = explain_halt(halt_code, halt_reason)
 
+    brief_prose = " ".join([raw["summary"].strip(), *(b["text"] for b in bullets)])
+    dil_flag = detect_dilution_flag(dilution_filings or recent_filings, brief_prose)
+    used_sources = [sources_map[sid] for sid in used_ids]
+    cat_tag = catalyst_tag_of(
+        has_catalyst=has_cat or is_halt,
+        is_halt=is_halt,
+        dilution_flag=dil_flag,
+        sources=used_sources,
+    )
+
     result = {
         "symbol": sym,
         "has_catalyst": has_cat or is_halt,
+        "catalyst_tag": cat_tag,
+        "dilution_flag": dil_flag,
         "summary": raw["summary"].strip(),
         "timing": timing,
         "why_direction": why_dir,
         "bullets": bullets,
-        "sources": [sources_map[sid] for sid in used_ids],
+        "sources": used_sources,
         "news_count": len(recent_news),
         "filing_count": len(recent_filings),
         "model": model,
