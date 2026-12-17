@@ -1609,7 +1609,21 @@ def api_radar(categories: str = "", top: int = 20):
     if not owner:
         raise HTTPException(401, "sign in required")
     cats = [c.strip().lower() for c in categories.split(",") if c.strip()] or None
-    return radar.snapshot(owner, categories=cats, top=max(4, min(top, 25)))
+    return radar.snapshot(owner, categories=cats, top=max(4, min(top, 50)))
+
+
+@app.get("/api/catalysts/breaking")
+def api_breaking_catalysts(limit: int = 80):
+    """Event-first Breaking Catalysts feed: fresh SEC EDGAR filings (8-K, 6-K,
+    13D, 424B5/S-3/S-1 offerings), breaking wire headlines, and live Nasdaq
+    halts strictly newest-first, paired with live quotes and early-move (<5%)
+    and dilution badges (2026-12-17)."""
+    from alphadesk.identity import request_user
+    from alphadesk.ingest import catalysts
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    return catalysts.feed(owner, limit=limit)
 
 
 @app.get("/api/sectors")

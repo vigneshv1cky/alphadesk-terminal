@@ -18,7 +18,8 @@ type Hit = { symbol: string; name: string; exchange?: string; asset_class?: stri
  * element opened the palette when it closes. */
 const PAGES: { label: string; path: string; words?: string }[] = [
   { label: "Markets", path: "/markets", words: "chart quote movers news board" },
-  { label: "Radar", path: "/radar", words: "movers halts gainers losers catalysts why moving tape" },
+  { label: "Radar", path: "/radar", words: "movers halts gainers losers why moving tape" },
+  { label: "Catalysts", path: "/catalysts", words: "breaking filings 8-k 6-k 13d dilution offering wire halts early" },
   { label: "Chart", path: "/chart", words: "candles drawings" },
   { label: "News", path: "/news", words: "headlines stories search" },
   { label: "Earnings", path: "/earnings", words: "results calendar quarter" },

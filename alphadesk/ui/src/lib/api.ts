@@ -1535,6 +1535,35 @@ export interface RadarSnapshot {
   auto_brief?: { enabled: boolean; queued: number; recent_hour: number; cap_per_hour: number }
 }
 
+export interface BreakingCatalystRow {
+  id: string
+  symbol: string
+  name?: string | null
+  event_kind: "filing" | "wire" | "halt"
+  tag: string
+  dilution: boolean
+  title: string
+  source: string
+  url: string
+  at: string
+  form?: string | null
+  halt_code?: string | null
+  halt_reason?: string | null
+  price?: number | null
+  change_pct?: number | null
+  volume?: number | null
+  early_move: boolean
+  brief?: MoverBrief | null
+}
+
+export interface BreakingCatalystsSnapshot {
+  updated_at: string
+  halts_available: boolean
+  counts: { total: number; early: number; filings: number; wire: number; halts: number; dilution: number }
+  rows: BreakingCatalystRow[]
+  auto_brief?: { enabled: boolean; queued: number; recent_hour: number; cap_per_hour: number }
+}
+
 export interface CompanyBriefSource {
   id: string
   kind: string
@@ -1997,6 +2026,7 @@ export const api = {
     return get<AiAuditLog>(`/api/ai/audit${qs ? `?${qs}` : ""}`)
   },
   radar: (top = 20) => get<RadarSnapshot>(`/api/radar?top=${top}`),
+  breakingCatalysts: (limit = 80) => get<BreakingCatalystsSnapshot>(`/api/catalysts/breaking?limit=${limit}`),
   companyBriefCached: (symbol: string) =>
     get<{ brief: CompanyBrief | null }>(`/api/symbol/${encodeURIComponent(symbol)}/company-brief`),
   companyBriefGenerate: (symbol: string, force = false) =>
