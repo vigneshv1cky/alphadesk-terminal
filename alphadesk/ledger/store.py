@@ -648,6 +648,25 @@ CREATE TABLE IF NOT EXISTS ai_cache (
     PRIMARY KEY (owner, kind, ref_key, model)
 );
 
+-- AI QUALITY AUDIT LOG (2026-12-17, the owner): records automated Layer-1
+-- deterministic checks and Layer-2 cross-model verification verdicts for
+-- generated AI briefs so factual errors, missed filings, ungrounded figures,
+-- quote-page pollution or advice leaks are caught and logged systematically.
+CREATE TABLE IF NOT EXISTS ai_audit_log (
+    id              TEXT PRIMARY KEY,
+    owner           TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    symbol          TEXT NOT NULL,
+    writer_model    TEXT NOT NULL,
+    auditor_model   TEXT NOT NULL,
+    verdict         TEXT NOT NULL,
+    issue_count     INTEGER NOT NULL DEFAULT 0,
+    issues_json     TEXT NOT NULL,
+    summary_snippet TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_audit_owner_at ON ai_audit_log (owner, created_at);
+
 """
 
 
@@ -2802,6 +2821,94 @@ def latest_ai_cache_by_symbol(owner: str, kind: str, model: str, limit: int = 30
     return out
 
 
+def record_ai_audit(
+    owner: str,
+    kind: str,
+    symbol: str,
+    writer_model: str,
+    auditor_model: str,
+    verdict: str,
+    issues: list[dict],
+    summary_snippet: str = "",
+) -> str:
+    """Persist one AI verification audit record and return its id."""
+    import uuid
+    aid = uuid.uuid4().hex[:16]
+    now = datetime.now(timezone.utc).isoformat()
+    v = verdict if verdict in ("pass", "warn", "fail") else "warn"
+    raw_issues = json.dumps(issues or [], separators=(",", ":"))
+    snip = (summary_snippet or "").strip()[:320]
+    with _lock, _connect() as conn:
+        conn.execute(
+            "INSERT INTO ai_audit_log "
+            "(id, owner, created_at, kind, symbol, writer_model, auditor_model, verdict, issue_count, issues_json, summary_snippet) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (aid, owner, now, kind[:40], (symbol or "").upper()[:20],
+             (writer_model or "")[:64], (auditor_model or "")[:64],
+             v, len(issues or []), raw_issues, snip),
+        )
+    return aid
+
+
+def list_ai_audits(
+    owner: str,
+    *,
+    verdict: str | None = None,
+    kind: str | None = None,
+    symbol: str | None = None,
+    limit: int = 80,
+) -> dict:
+    """Return audit counts (`pass`, `warn`, `fail`, `total`) and newest audit
+    rows for `owner`."""
+    lim = max(1, min(int(limit or 80), 250))
+    clauses = ["owner=?"]
+    params: list = [owner]
+    if verdict in ("pass", "warn", "fail"):
+        clauses.append("verdict=?")
+        params.append(verdict)
+    if kind:
+        clauses.append("kind=?")
+        params.append(kind.strip())
+    if symbol:
+        clauses.append("symbol=?")
+        params.append(symbol.upper().strip())
+    where = " AND ".join(clauses)
+    with _connect() as conn:
+        cnt_rows = conn.execute(
+            "SELECT verdict, COUNT(*) AS n FROM ai_audit_log WHERE owner=? GROUP BY verdict",
+            (owner,),
+        ).fetchall()
+        rows = conn.execute(
+            f"SELECT id, created_at, kind, symbol, writer_model, auditor_model, verdict, issue_count, issues_json, summary_snippet "
+            f"FROM ai_audit_log WHERE {where} ORDER BY created_at DESC LIMIT ?",
+            (*params, lim),
+        ).fetchall()
+    counts = {"pass": 0, "warn": 0, "fail": 0}
+    for r in cnt_rows:
+        if r["verdict"] in counts:
+            counts[r["verdict"]] = int(r["n"])
+    counts["total"] = sum(counts.values())
+    out_rows: list[dict] = []
+    for r in rows:
+        try:
+            issues = json.loads(r["issues_json"] or "[]")
+        except ValueError:
+            issues = []
+        out_rows.append({
+            "id": r["id"],
+            "created_at": r["created_at"],
+            "kind": r["kind"],
+            "symbol": r["symbol"],
+            "writer_model": r["writer_model"],
+            "auditor_model": r["auditor_model"],
+            "verdict": r["verdict"],
+            "issue_count": int(r["issue_count"] or 0),
+            "issues": issues if isinstance(issues, list) else [],
+            "summary_snippet": r["summary_snippet"] or "",
+        })
+    return {"counts": counts, "rows": out_rows}
+
+
 def articles_by_ids(owner: str, ids: list[str]) -> list[dict]:
     """`owner`'s stories by id, in recent_articles' shape, newest first."""
     if not ids:
@@ -2887,7 +2994,7 @@ _ACCOUNT_TABLES_BY_USER = ("user_sign_ins", "user_api_keys", "user_views", "user
                            "oauth_grants", "user_chart_state", "warm_paths", "agent_calls")
 _ACCOUNT_TABLES_BY_OWNER = ("news_articles", "news_tickers", "vendor_cache", "news_vectors", "earnings_announcements", "release_habits",
                             "press_release_checks", "earnings_forecasts", "reader_dollar_pools", "session_days", "movers_days", "options_flow_sessions",
-                            "option_chain_days", "ai_cache")
+                            "option_chain_days", "ai_cache", "ai_audit_log")
 
 
 def user_layouts(user_id: str) -> dict[str, dict]:

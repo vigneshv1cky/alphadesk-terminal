@@ -658,7 +658,7 @@ def ask(
 
     followups = [str(x).strip() for x in (raw.get("followups") or []) if str(x).strip()][:3]
 
-    return {
+    result = {
         "answer": raw["answer"].strip(),
         "symbols": targets,
         "intents": sorted(intents),
@@ -667,3 +667,9 @@ def ask(
         "model": model,
         "elapsed_ms": int((time.monotonic() - t0) * 1000),
     }
+    try:
+        from alphadesk.ingest import ai_audit
+        ai_audit.schedule_audit(owner, "ask_desk", targets[0] if targets else "DESK", model, result, "\n".join(lines))
+    except Exception:
+        pass
+    return result

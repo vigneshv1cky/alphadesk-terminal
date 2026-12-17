@@ -1687,6 +1687,31 @@ export interface WeekAheadBrief {
   cached?: boolean
 }
 
+export interface AiAuditIssue {
+  severity: "high" | "medium" | "low"
+  category: string
+  detail: string
+  source?: string
+}
+
+export interface AiAuditRow {
+  id: string
+  created_at: string
+  kind: string
+  symbol: string
+  writer_model: string
+  auditor_model: string
+  verdict: "pass" | "warn" | "fail"
+  issue_count: number
+  issues: AiAuditIssue[]
+  summary_snippet: string
+}
+
+export interface AiAuditLog {
+  counts: { pass: number; warn: number; fail: number; total: number }
+  rows: AiAuditRow[]
+}
+
 export interface AskDeskAnswer {
   answer: string
   symbols: string[]
@@ -1952,6 +1977,13 @@ export const api = {
     history?: { role: "user" | "assistant"; content: string }[]
     deep?: boolean
   }) => post<AskDeskAnswer>("/api/ai/ask", body),
+  aiAuditLog: (opts?: { verdict?: string; limit?: number }) => {
+    const p = new URLSearchParams()
+    if (opts?.verdict) p.set("verdict", opts.verdict)
+    if (opts?.limit) p.set("limit", String(opts.limit))
+    const qs = p.toString()
+    return get<AiAuditLog>(`/api/ai/audit${qs ? `?${qs}` : ""}`)
+  },
   radar: (top = 20) => get<RadarSnapshot>(`/api/radar?top=${top}`),
   companyBriefCached: (symbol: string) =>
     get<{ brief: CompanyBrief | null }>(`/api/symbol/${encodeURIComponent(symbol)}/company-brief`),

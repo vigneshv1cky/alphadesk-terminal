@@ -796,6 +796,25 @@ def api_news_digest(body: dict):
         raise HTTPException(503, str(exc)) from None
 
 
+@app.get("/api/ai/audit")
+def api_ai_audit(verdict: str = "", kind: str = "", symbol: str = "", limit: int = 80):
+    """AI quality audit log (Pass / Warn / Fail counts and flagged issues)
+    produced by Layer-1 deterministic checks and the Layer-2 independent
+    cross-model auditor (2026-12-17)."""
+    from alphadesk.identity import request_user
+    from alphadesk.ledger import store
+    owner = request_user()
+    if not owner:
+        raise HTTPException(401, "sign in required")
+    return store.list_ai_audits(
+        owner,
+        verdict=verdict.strip().lower() or None,
+        kind=kind.strip() or None,
+        symbol=symbol.strip() or None,
+        limit=limit,
+    )
+
+
 @app.post("/api/ai/ask")
 def api_ai_ask(body: dict):
     """Ask AlphaDesk: fast, read-only ad-hoc Q&A pre-fetched from live quotes,
