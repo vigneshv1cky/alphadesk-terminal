@@ -88,6 +88,23 @@ def classify_filing(f: dict[str, Any]) -> tuple[str, bool] | None:
     return (form, False)
 
 
+def _to_utc_iso(raw: str | None, *, naive_tz: str = "UTC") -> str:
+    """Normalize an ISO timestamp (aware or naive in `naive_tz`) to UTC ISO so
+    cross-source chronological sorting (SEC -05:00, Nasdaq naive ET, wire Z)
+    compares true instants. Pure."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    try:
+        from zoneinfo import ZoneInfo
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ZoneInfo(naive_tz))
+        return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+    except Exception:
+        return s
+
+
 def _norm_title_key(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()[:64]
 
@@ -136,7 +153,7 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
     def _get_filings():
         try:
             from alphadesk.ingest import edgar_feed
-            return (edgar_feed.recent(limit=150, listed_only=True) or {}).get("filings") or []
+            return (edgar_feed.recent(limit=100, listed_only=True) or {}).get("filings") or []
         except Exception as exc:
             log.debug("catalysts edgar_feed skipped: %s", exc)
             return []
@@ -170,14 +187,17 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
     events: list[dict[str, Any]] = []
     seen_keys: set[tuple[str, str]] = set()
 
-    # 1. Live Nasdaq halts
+    # 1. Live Nasdaq halts (today's halts only; naive `halted_at` is ET)
+    from alphadesk.providers.alpaca import common_stock_symbol
     for h in raw_halts:
+        if not h.get("today"):
+            continue
         sym = str(h.get("symbol") or "").upper().strip()
-        if not sym:
+        if not sym or not common_stock_symbol(sym):
             continue
         code = str(h.get("reason_code") or "").strip()
         reason = str(h.get("reason") or "").strip()
-        at = str(h.get("halt_at") or h.get("at") or now.isoformat())
+        at = _to_utc_iso(h.get("halted_at") or h.get("halt_at") or h.get("at"), naive_tz="America/New_York") or now.isoformat()
         k = (sym, f"halt:{code}:{at[:16]}")
         if k in seen_keys:
             continue
@@ -198,9 +218,9 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
             "halt_reason": reason or None,
         })
 
-    # 2. Fresh material SEC EDGAR filings (last 48h)
+    # 2. Fresh material SEC EDGAR filings (last 48h, normalized to UTC ISO)
     for f in raw_filings:
-        at = str(f.get("filed_at") or f.get("accepted_at") or f.get("updated") or "")
+        at = _to_utc_iso(f.get("filed_at") or f.get("accepted_at") or f.get("updated"), naive_tz="America/New_York")
         if at and at < since_48h:
             continue
         classified = classify_filing(f)
@@ -236,7 +256,7 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
             "halt_reason": None,
         })
 
-    # 3. Fresh breaking wire headlines (last 12h)
+    # 3. Fresh breaking wire headlines (last 12h, normalized to UTC ISO)
     from alphadesk.ingest import news as _news
     for a in raw_news:
         if not _is_wire_story(a):
@@ -267,7 +287,7 @@ def _build_feed(owner: str | None, limit: int) -> dict[str, Any]:
             "title": title,
             "source": str(a.get("source") or "Wire"),
             "url": str(a.get("url") or ""),
-            "at": str(a.get("published_at") or now.isoformat()),
+            "at": _to_utc_iso(a.get("published_at")) or now.isoformat(),
             "form": None,
             "halt_code": None,
             "halt_reason": None,
