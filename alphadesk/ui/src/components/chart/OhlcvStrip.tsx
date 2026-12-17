@@ -62,8 +62,8 @@ export function OhlcvStrip({ bar, live, symbol, first, at, timeZone = "America/N
       </div>
       {delayMinutes ? (
         <div className="px-1 pb-1 text-label text-warn"
-             title="Your market data plan serves consolidated bars (every exchange) up to this many minutes ago. The dashed provisional line after the last bar is one exchange's prices since then, without volume; real bars replace it as they arrive. A real-time plan removes the delay.">
-          bars {delayMinutes} min delayed · dashed line provisional
+             title="Your market data plan serves consolidated bars (every exchange) up to this many minutes ago. The dashed line after the last bar is one exchange's live prices since then, without volume; real bars replace it as they arrive. A real-time plan removes the delay.">
+          bars {delayMinutes} min delayed
         </div>
       ) : null}
 

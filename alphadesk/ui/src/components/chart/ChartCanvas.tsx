@@ -1584,7 +1584,6 @@ export function ChartCanvas({
                 <g pointerEvents="none" clipPath={`url(#${clipId})`}>
                   <path d={d} fill="none" stroke={text} strokeWidth={1.5} strokeDasharray="4 3" strokeOpacity={0.9} />
                   <circle cx={ex} cy={ey} r={2.5} fill={text} />
-                  <text x={ex - 4} y={ey - 7} fill={text} fontSize={10} textAnchor="end" opacity={0.85}>provisional</text>
                 </g>
               )
             })()}
