@@ -1,0 +1,22 @@
+# Exclude everything Cloud Build does not copy into the container image
+# (the built SPA already lives in alphadesk/app/static/).
+.git/
+.github/
+.claude/
+.venv/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+*.pyo
+.env
+.env.*
+*.db
+*.db-*
+*.md
+tests/
+docs/
+scripts/
+terraform/
+alphadesk/ui/
+design_handoff_alphadesk_workspace/
