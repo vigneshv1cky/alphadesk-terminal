@@ -41,11 +41,19 @@ _lock = threading.Lock()
 _executor: ThreadPoolExecutor | None = None
 _hour_history: dict[str, deque[float]] = {}
 
-_ADVICE_RE = re.compile(
-    r"\b(?:strong\s+buy|strong\s+sell|should\s+(?:buy|sell|short|hold)|"
+# Always forbidden: imperative / first-person investment advice.
+_DIRECT_ADVICE_RE = re.compile(
+    r"\b(?:should\s+(?:buy|sell|short|hold)|"
     r"recommend(?:s|ed|ing)?\s+(?:buying|selling|holding|a\s+buy|a\s+sell)|"
-    r"buy\s+rating|sell\s+rating|we\s+rate\s+\w+\s+(?:buy|sell|outperform)|"
+    r"we\s+rate\s+\w+\s+(?:buy|sell|outperform)|"
     r"good\s+time\s+to\s+(?:buy|sell)|guaranteed\s+to\s+(?:rise|fall))\b",
+    re.I,
+)
+
+# Third-party Wall Street rating labels: allowed when faithfully quoting a
+# headline/analyst note present in `source_text`, flagged only if invented.
+_RATING_LABEL_RE = re.compile(
+    r"\b(?:strong\s+buy|strong\s+sell|buy\s+rating|sell\s+rating)\b",
     re.I,
 )
 
@@ -153,14 +161,25 @@ def deterministic_checks(
     src = source_text or ""
     src_norm = src.replace(",", "")
 
-    # 1. Investment advice / trade call leak
-    m_adv = _ADVICE_RE.search(prose)
+    # 1. Investment advice / trade call leak (distinguishing direct advice
+    #    from faithfully quoting an analyst rating present in `source_text`).
+    m_adv = _DIRECT_ADVICE_RE.search(prose)
     if m_adv:
         issues.append({
             "severity": "high",
             "category": "advice_leak",
             "detail": f"Brief contained investment-advice wording: '{m_adv.group(0)}'.",
         })
+    else:
+        for m_rat in _RATING_LABEL_RE.finditer(prose):
+            phrase = m_rat.group(0)
+            if phrase.lower() not in src.lower():
+                issues.append({
+                    "severity": "high",
+                    "category": "advice_leak",
+                    "detail": f"Brief introduced unquoted rating wording: '{phrase}'.",
+                })
+                break
 
     # 2. Claimed "no new SEC filing" when a fresh SEC filing with excerpt was provided
     if _NO_FILING_RE.search(prose) and "FRESH (<24h) SEC FILING" in src and "Excerpt:" in src:

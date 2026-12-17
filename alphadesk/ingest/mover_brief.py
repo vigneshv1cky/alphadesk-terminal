@@ -661,7 +661,7 @@ def why_moving(
         else "down" if (kind == "loser" or (isinstance(change_pct, (int, float)) and change_pct < 0))
         else "flat"
     )
-    fp_parts: list[str] = ["v12", sym, asset_kind, dir_tag, str(halt_code or "")]
+    fp_parts: list[str] = ["v13", sym, asset_kind, dir_tag, str(halt_code or "")]
 
     # [P1] Real price & volume context (5-session prior move, relative volume
     # vs 20-day median, 20-day range, and day-by-day recent moves). Deliberately
@@ -783,7 +783,9 @@ def why_moving(
         return {**cached, "cached": True}
 
     extra_ctx = f"Asset: {asset_label} ({asset_kind})" + (f", tracks underlying {underlying_sym}" if underlying_sym else "")
+    now_et_dt = now_et()
     now_et_str = _fmt_et(now.isoformat())
+    in_rth = (now_et_dt.weekday() < 5) and ((9, 30) <= (now_et_dt.hour, now_et_dt.minute) <= (16, 0))
     move_ctx = f"Current time (ET): {now_et_str}\n"
     if is_halt:
         move_ctx += f"Status: HALTED (code={halt_code or 'unknown'}, reason={halt_reason or 'unknown'})"
@@ -791,9 +793,16 @@ def why_moving(
             move_ctx += f", move {change_pct:+.2f}%"
         move_ctx += "\n"
     elif isinstance(change_pct, (int, float)):
-        move_ctx += f"Observed move today ({now_et_str}): {'UP' if change_pct >= 0 else 'DOWN'} {change_pct:+.2f}%\n"
+        if in_rth:
+            move_ctx += f"Observed move today ({now_et_str}): {'UP' if change_pct >= 0 else 'DOWN'} {change_pct:+.2f}%\n"
+        else:
+            move_ctx += (
+                f"Latest reported move (snapshot as of {now_et_str}; outside regular market hours, "
+                f"so match the session date from [P1] rather than calling it today's pre-market): "
+                f"{'UP' if change_pct >= 0 else 'DOWN'} {change_pct:+.2f}%\n"
+            )
     elif kind in ("gainer", "loser"):
-        move_ctx += f"Observed move today ({now_et_str}): {'UP (gainer)' if kind == 'gainer' else 'DOWN (loser)'}\n"
+        move_ctx += f"Latest reported move ({now_et_str}): {'UP (gainer)' if kind == 'gainer' else 'DOWN (loser)'}\n"
     user_msg = f"Symbol: {sym}\n{extra_ctx}\n{move_ctx}{quote_line}\nAvailable sources in the reader's terminal:\n" + "\n".join(prompt_lines)
     raw = ai_client.chat_json(
         [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": user_msg}],
@@ -841,7 +850,9 @@ def why_moving(
     store.set_ai_cache(owner, CACHE_KIND, ref_key, model, result)
     try:
         from alphadesk.ingest import ai_audit
-        ai_audit.schedule_audit(owner, CACHE_KIND, sym, model, result, "\n".join(prompt_lines))
+        # Pass the complete `user_msg` (including observed move, ET clock, and
+        # halt code/reason) so the auditor sees every fact the writer saw.
+        ai_audit.schedule_audit(owner, CACHE_KIND, sym, model, result, user_msg)
     except Exception:
         pass
     return {**result, "cached": False}

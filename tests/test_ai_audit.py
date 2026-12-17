@@ -49,6 +49,20 @@ def test_deterministic_checks_catch_advice_missed_filing_quote_spam_and_unground
     }
     assert ai_audit.deterministic_checks("why_moving", "KYNB", good, src) == []
 
+    # Faithfully quoting an analyst headline ("Buy rating" / "Strong Sell"
+    # present in source_text) must NOT trigger a false advice_leak fail.
+    analyst_src = "[N1] NEWS (Dec 16, Benzinga): H.C. Wainwright reiterated a Buy rating on KYTX."
+    quoted_ok = {
+        "has_catalyst": True,
+        "summary": "H.C. Wainwright reiterated a Buy rating on KYTX.",
+        "timing": "News: Dec 16 · Move: +16.9%.",
+        "bullets": [{"text": "Analyst reiterated Buy rating.", "source_ids": ["N1"]}],
+        "sources": [{"id": "N1", "kind": "news", "label": "Benzinga", "title": "H.C. Wainwright reiterated a Buy rating", "url": "https://ex.com/1"}],
+        "news_count": 1,
+        "filing_count": 0,
+    }
+    assert ai_audit.deterministic_checks("why_moving", "KYTX", quoted_ok, analyst_src) == []
+
 
 def test_cross_model_auditor_logs_verdicts_and_serves_api(tmp_path, monkeypatch):
     monkeypatch.setenv("ALPHADESK_DATA", str(tmp_path))
