@@ -347,6 +347,9 @@ def main() -> None:
     sub.add_parser("earnings", help="stamp today's EDGAR results releases and list the last three days")
     p_use = sub.add_parser("agent-usage", help="what agents asked the data layer, how it went, and what they said of it")
     p_use.add_argument("--days", type=int, default=30)
+    p_aud = sub.add_parser("ai-audit", help="inspect AI verification verdicts and logged problems")
+    p_aud.add_argument("--verdict", choices=["pass", "warn", "fail"], default=None)
+    p_aud.add_argument("--limit", type=int, default=40)
     p_acc = sub.add_parser("calendar-accuracy", help="score the local account's calendar vendors against EDGAR release days")
     p_acc.add_argument("--days", type=int, default=30)
     p_mcp = sub.add_parser("mcp", help="serve the terminal's data to agents over MCP")
@@ -479,6 +482,18 @@ def main() -> None:
             print(f"repeated chain x{c['times']}: {c['chain']}")
         for m in r["feedback"]["missing"]:
             print(f"agent was missing ({m['tool'] or 'general'}): {m['missing']}")
+        sys.exit(0)
+    elif args.cmd == "ai-audit":
+        from alphadesk.ledger import store
+        store.init()
+        uid = store.ensure_local_user()
+        rep = store.list_ai_audits(uid, verdict=args.verdict, limit=args.limit)
+        c = rep["counts"]
+        print(f"AI audit log: {c['total']} total · {c['pass']} pass · {c['warn']} warn · {c['fail']} fail")
+        for row in rep["rows"]:
+            print(f"  [{row['verdict'].upper():4}] {row['created_at'][:19]}  {row['symbol']:6}  {row['kind']:16}  {row['writer_model']} -> {row['auditor_model']}")
+            for iss in row["issues"]:
+                print(f"         - ({iss.get('severity','?')}/{iss.get('category','?')}) {iss.get('detail','')}")
         sys.exit(0)
 
     elif args.cmd == "calendar-accuracy":

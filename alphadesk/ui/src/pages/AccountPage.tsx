@@ -6,6 +6,7 @@ import { on, api } from "@/lib/api"
 import { useAuthMe, useSystem, useUserKeys } from "@/lib/queries"
 import { Dialog, Empty, fieldCls, Table, TD, TH, THead, TR, Widget, btnCls } from "@/components/terminal"
 import { KeysExportDialog } from "@/components/KeysExportDialog"
+import { AiAuditLogPanel } from "@/components/AiAuditLogPanel"
 import { BTN, BTN_DANGER, BTN_PRIMARY, Caption, Heading, Pill, ROOMY, Row } from "@/components/accountParts"
 import { connectionGroups } from "@/lib/agentConnections"
 import { vendorLabel as knownVendorLabel } from "@/lib/vendors"
@@ -821,6 +822,7 @@ export default function AccountPage() {
 
       <StatStrip open={open} />
       <KeysPanel newsProviders={newsProviders} transcriptProviders={transcriptProviders} />
+      <AiAuditLogPanel />
       {!open && <SecurityPanel signIns={me.user?.sign_ins ?? []} onSignOutEverywhere={signOutEverywhere} />}
 
     </div>

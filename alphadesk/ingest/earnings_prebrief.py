@@ -464,4 +464,9 @@ def generate_prebrief(
         "model": model,
     }
     store.set_ai_cache(owner, CACHE_KIND, ref_key, model, result)
+    try:
+        from alphadesk.ingest import ai_audit
+        ai_audit.schedule_audit(owner, CACHE_KIND, sym, model, result, "\n".join(prompt_lines))
+    except Exception:
+        pass
     return {**result, "cached": False}
