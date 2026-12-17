@@ -140,8 +140,9 @@ def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 20,
             hit = _radar_cache.get(key)
         if hit:
             age = now_m - hit[0]
+            hit[1]["auto_brief"] = mover_triggers.status(owner)
             if age < _FRESH_S:
-                return {**hit[1], "auto_brief": mover_triggers.status(owner)}
+                return hit[1]
             if age < _STALE_S:
                 with _cache_lock:
                     if key not in _refreshing:
@@ -149,15 +150,16 @@ def snapshot(owner: str, *, categories: list[str] | None = None, top: int = 20,
                         threading.Thread(
                             target=_refresh_bg, args=(key, owner, cats, top), daemon=True,
                         ).start()
-                return {**hit[1], "auto_brief": mover_triggers.status(owner)}
+                return hit[1]
 
     built = _build_snapshot(owner, cats, top)
+    built["auto_brief"] = mover_triggers.status(owner)
     if use_cache:
         with _cache_lock:
             if len(_radar_cache) > 64:
                 _radar_cache.clear()
             _radar_cache[key] = (time.monotonic(), built)
-    return {**built, "auto_brief": mover_triggers.status(owner)}
+    return built
 
 
 def _refresh_bg(key: tuple, owner: str, cats: list[str], top: int) -> None:
