@@ -51,7 +51,7 @@ def test_deterministic_checks_catch_advice_missed_filing_quote_spam_and_unground
 
     # Faithfully quoting an analyst headline ("Buy rating" / "Strong Sell"
     # present in source_text) must NOT trigger a false advice_leak fail.
-    analyst_src = "[N1] NEWS (Dec 16, Benzinga): H.C. Wainwright reiterated a Buy rating on KYTX."
+    analyst_src = "Observed move today: UP +16.9%\n[N1] NEWS (Dec 16, Benzinga): H.C. Wainwright reiterated a Buy rating on KYTX."
     quoted_ok = {
         "has_catalyst": True,
         "summary": "H.C. Wainwright reiterated a Buy rating on KYTX.",
