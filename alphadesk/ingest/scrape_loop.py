@@ -38,11 +38,14 @@ from datetime import date, timedelta
 
 log = logging.getLogger("alphadesk.scrape")
 
-# How often each kind is re-read. Halts move minute to minute; a calendar
-# day does not, and a past one never does.
-HALTS_EVERY_S = 120.0
-SOCIAL_EVERY_S = 300.0
+# How often each kind is re-read. Halts & EDGAR 8-K/SC update continuously
+# (~30s CDN/Atom cadence); calendars do not.
+HALTS_EVERY_S = 30.0
+EDGAR_EVERY_S = 30.0
+SOCIAL_EVERY_S = 180.0
 CALENDAR_EVERY_S = 1800.0
+_last_halts_sig: str = ""
+_last_edgar_sig: str = ""
 # The calendar window kept warm: what the earnings page and the split
 # calendar actually ask for, no wider.
 CALENDAR_BACK_DAYS = 14
@@ -72,19 +75,53 @@ def enabled_sources() -> set[str]:
 
 
 def refresh_halts() -> int:
-    """Today's halts, into the shared store. No vendor in the catalogue
-    carries halts at all, which is why this source exists."""
-    from alphadesk.providers.scraped import NasdaqCalendars, store_day
-    rows = NasdaqCalendars().trading_halts(limit=500) or []
+    """Today's halts, read LIVE from Nasdaq Trader RSS (bypassing the shared
+    store cache — calling trading_halts() previously re-stamped stale rows
+    forever!) and stored into the shared store. Bumps the SSE halts counter
+    whenever the newest halt or halt count changes."""
+    global _last_halts_sig
+    from alphadesk.providers.scraped import NasdaqCalendars, note_fill, store_day
+    rows = NasdaqCalendars()._read_halts() or []
+    note_fill("halts", None)
     store_day("halts", "today", rows)
+    top = rows[0] if rows else {}
+    sig = f"{len(rows)}:{top.get('symbol')}:{top.get('halted_at')}:{top.get('resumed_at')}"
+    if sig != _last_halts_sig:
+        _last_halts_sig = sig
+        try:
+            from alphadesk.ingest import stream
+            stream.bump_event("halts")
+        except Exception:
+            pass
     return len(rows)
+
+
+def refresh_edgar_feed() -> int:
+    """Refresh live SEC EDGAR 8-K & Schedule 13D/G Atom feeds (gzipped ~62 ms
+    each) when at least one reader was active recently, bumping the SSE filing
+    counter whenever a new accession lands."""
+    global _last_edgar_sig
+    from alphadesk.ingest import edgar_feed
+    data = edgar_feed.recent(groups=["events", "stakes", "foreign"], limit=50, listed_only=True)
+    filings = data.get("filings") or []
+    top_acc = filings[0].get("accession") if filings else ""
+    sig = f"{len(filings)}:{top_acc}"
+    if top_acc and sig != _last_edgar_sig:
+        _last_edgar_sig = sig
+        try:
+            from alphadesk.ingest import stream
+            stream.bump_event("filing")
+        except Exception:
+            pass
+    return len(filings)
 
 
 def refresh_social() -> int:
     from alphadesk.ledger import store
-    from alphadesk.providers.scraped import SocialPulse
-    rows = SocialPulse().social_posts(limit=100) or []
-    store.put_scraped("social", "posts", "latest", rows)
+    from alphadesk.providers.scraped import SocialPulse, note_fill
+    rows = SocialPulse()._read_posts() or []
+    note_fill("posts", None)
+    store.put_scraped("social", "posts", "LATEST", rows)
     return len(rows)
 
 
@@ -125,6 +162,17 @@ def refresh_calendars() -> int:
         except Exception as exc:
             log.debug("scrape splits: %s", exc)
     return read
+
+
+def _anyone_active() -> bool:
+    """True when at least one reader was seen within 48h (invariant 4: an
+    idle terminal spends nothing)."""
+    try:
+        from alphadesk.config import NEWS_USER_ACTIVE_HOURS
+        from alphadesk.ledger import store
+        return bool(store.active_user_ids(NEWS_USER_ACTIVE_HOURS))
+    except Exception:
+        return True
 
 
 def cycle(last: dict[str, float]) -> dict[str, int]:

@@ -446,7 +446,7 @@ def _build_snapshot(owner: str, cats: list[str], top: int) -> dict[str, Any]:
         gainers = [r["symbol"] for r in rows if r["kind"] == "gainer" and r["category"] == "stocks"][:15]
         losers = [r["symbol"] for r in rows if r["kind"] == "loser" and r["category"] == "stocks"][:15]
         if owner and (gainers or losers):
-            news_watch.note_movers(owner, gainers=gainers, losers=losers)
+            news_watch.note_movers(owner, {"gainers": gainers, "losers": losers})
     except Exception:
         pass
 

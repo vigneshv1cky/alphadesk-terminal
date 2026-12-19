@@ -45,11 +45,11 @@ def _user_news_provider(user_id: str, created_at: str, provider_name: str, seale
 # One fetched batch per (reader, feed), remembered briefly. The normal
 # cadence (NEWS_REFRESH_MINUTES, 20 min) always misses this memo — it exists
 # so a hot loop, an extra scheduler or a misconfigured refresh cannot ride a
-# reader's key once per minute. Within the window the provider is NOT
-# called; the previous batch replays instead, which is idempotent (persist
-# dedups, enrichment is cached) and defers genuinely new articles by at most
-# the TTL. Read at call time so tests can shrink it.
-NEWS_USER_FETCH_TTL_S = float(os.environ.get("NEWS_USER_FETCH_TTL_S", "300"))
+# Aligned below NEWS_REFRESH_MINUTES (2 min = 120s) so a poll cycle never
+# collides with its own memo and skips a full cycle (2026-12-18). Free
+# Alpha Vantage allows only 25 req/day so it keeps a 1h per-provider floor.
+NEWS_USER_FETCH_TTL_S = float(os.environ.get("NEWS_USER_FETCH_TTL_S", "90"))
+_PROVIDER_MIN_TTL_S: dict[str, float] = {"alphavantage": 3600.0}
 _USER_FETCH_MEMO_MAX = 256
 _user_fetch_memo: dict[tuple[str, str], tuple[float, list[dict]]] = {}
 _user_fetch_lock = threading.Lock()
@@ -62,15 +62,16 @@ def _memoized_user_fetch(user_id: str, provider_name: str, provider,
     a call that actually reached the provider."""
     key = (user_id, provider_name)
     now = time.monotonic()
+    ttl = max(NEWS_USER_FETCH_TTL_S, _PROVIDER_MIN_TTL_S.get(provider_name, 0.0))
     with _user_fetch_lock:
         hit = _user_fetch_memo.get(key)
-        if hit and now - hit[0] < NEWS_USER_FETCH_TTL_S:
+        if hit and now - hit[0] < ttl:
             return hit[1], False
     batch = fetch_articles(since, limit, provider=provider, owner=user_id)
     with _user_fetch_lock:
         if len(_user_fetch_memo) >= _USER_FETCH_MEMO_MAX:
             live = {k: v for k, v in _user_fetch_memo.items()
-                    if now - v[0] < NEWS_USER_FETCH_TTL_S}
+                    if now - v[0] < max(NEWS_USER_FETCH_TTL_S, _PROVIDER_MIN_TTL_S.get(k[1], 0.0))}
             _user_fetch_memo.clear()
             _user_fetch_memo.update(live if len(live) < _USER_FETCH_MEMO_MAX else {})
         _user_fetch_memo[key] = (now, batch)
@@ -195,14 +196,23 @@ def news_owner(user_id: str | None) -> str:
     return user_id or "\x00anonymous"
 
 
+def _title_dedupe_key(a: dict) -> str:
+    """Normalized headline key for cross-wire dedupe (e.g. the exact same press
+    release arriving on both TradingView and direct GlobeNewswire/PRN RSS with
+    different URLs). Only matches non-trivial headlines (>= 28 chars). Pure."""
+    raw = re.sub(r"[^a-z0-9]+", " ", (a.get("title") or "").lower()).strip()
+    if len(raw) < 28:
+        return ""
+    return raw[:90]
+
+
 def _merge_feeds(batches: list[list[dict]]) -> list[dict]:
     """Concatenate several feeds' articles, dropping the SAME STORY told
-    twice: provider ids never collide, but two feeds carrying one press
-    release do — the URL (query stripped) is the cheap cross-feed identity.
-    Only a READER'S OWN keyed feeds ever merge (the shared feed is a single
-    provider by stance); first feed wins, so provider order is a
-    preference, not just a set."""
+    twice: provider ids never collide, so dedupe by URL (query stripped) AND
+    by normalized headline across wires. First feed wins, so provider order is
+    a preference, not just a set."""
     kept: dict[str, dict] = {}
+    kept_title: dict[str, dict] = {}
     merged: list[dict] = []
     for batch in batches:
         for a in batch:
@@ -212,9 +222,18 @@ def _merge_feeds(batches: list[list[dict]]) -> list[dict]:
                 first = kept[u]
                 first["feeds"] = sorted(set(first.get("feeds") or []) | set(a.get("feeds") or []))
                 continue
+            tk = _title_dedupe_key(a)
+            if tk and tk in kept_title:
+                first = kept_title[tk]
+                first["feeds"] = sorted(set(first.get("feeds") or []) | set(a.get("feeds") or []))
+                if a.get("tickers"):
+                    first["tickers"] = sorted(set(first.get("tickers") or []) | set(a.get("tickers") or []))
+                continue
             a = {**a, "feeds": sorted(set(a.get("feeds") or []))}
             if u:
                 kept[u] = a
+            if tk:
+                kept_title[tk] = a
             merged.append(a)
     return merged
 
@@ -439,6 +458,8 @@ def poll_user(user_id: str, since: datetime, limit: int | None = None) -> int:
         log.debug("announcement parse failed for %s: %s", user_id[:8], exc)
     for name in served:
         store.touch_user_key_provider(user_id, "news", name)
+    if served and articles:
+        bump_stream_seq(user_id)
     return len(articles)
 
 
@@ -470,6 +491,14 @@ def _refill_text(user_id: str, article_id: str) -> None:
 def stream_seq(owner: str) -> int:
     with _stream_seq_lock:
         return _stream_seq.get(owner, 0)
+
+
+def bump_stream_seq(owner: str) -> int:
+    """Notify open SSE tabs for `owner` that new stories landed in the store."""
+    with _stream_seq_lock:
+        nxt = _stream_seq.get(owner, 0) + 1
+        _stream_seq[owner] = nxt
+        return nxt
 
 
 def ingest_streamed(user_id: str, article) -> bool:

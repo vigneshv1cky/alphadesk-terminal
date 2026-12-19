@@ -667,6 +667,28 @@ LIVE_QUOTES_MAX = 120
 LIVE_COINS_MAX = 40
 
 
+# Process-local event sequence counters for public & background signals
+# (halts, SEC filings, completed auto-briefs) pushed over the existing
+# /api/stream SSE connection with zero extra sockets (2026-12-18).
+_EVENT_KINDS = ("halts", "filing", "brief")
+_event_seq: dict[str, int] = {k: 0 for k in _EVENT_KINDS}
+_event_seq_lock = threading.Lock()
+
+
+def bump_event(kind: str) -> int:
+    """Increment the process-local sequence counter for `kind` so every open
+    SSE stream watching events pushes a lightweight invalidation frame."""
+    with _event_seq_lock:
+        nxt = _event_seq.get(kind, 0) + 1
+        _event_seq[kind] = nxt
+        return nxt
+
+
+def event_seq(kind: str) -> int:
+    with _event_seq_lock:
+        return _event_seq.get(kind, 0)
+
+
 class LiveMux:
     """Every live surface of one browser tab on ONE Server-Sent Events
     connection (2026-09-15).
@@ -692,13 +714,15 @@ class LiveMux:
                  trades: list[str], quotes: list[str], coins: list[str],
                  *, panel_push_s: float, coin_push_s: float, pair_of,
                  news: Optional["_MarketStream"] = None, news_owner: Optional[str] = None,
-                 news_seq=None) -> None:
+                 news_seq=None, watch_events: bool = False) -> None:
         self._stock, self._crypto, self._pair_of = stock, crypto, pair_of
         # The news channel: this reader's real-time feed, and how to read the
         # count of stories stored for them (ingest/news.py stream_seq).
         self._news, self._news_owner, self._news_seq = news, news_owner, news_seq
         self._news_live = False
         self._news_at: Optional[int] = None
+        self._watch_events = bool(watch_events)
+        self._event_at: dict[str, int] = {}
         self._want_trades = trades[:LIVE_TRADES_MAX]
         self._want_quotes = quotes[:LIVE_QUOTES_MAX]
         self.skipped_quotes = quotes[LIVE_QUOTES_MAX:]
@@ -755,10 +779,13 @@ class LiveMux:
         if self._news is not None and self._news_owner:
             self._news.add_owner(self._news_owner)
             self._news_live = self._take(self._news, "*")
-            if self._news_seq:
-                self._news_at = self._news_seq(self._news_owner)
+        if self._news_owner and self._news_seq:
+            self._news_at = self._news_seq(self._news_owner)
+        if self._watch_events:
+            self._event_at = {k: event_seq(k) for k in _EVENT_KINDS}
         return {
-            "news": self._news_live,
+            "news": self._news_live or bool(self._news_owner and self._news_seq),
+            "events": self._watch_events,
             "trades": live_trades,
             "quotes": {"symbols": self._quotes, "skipped": self.skipped_quotes, "live": bool(self._quotes)},
             "crypto": {"products": [c for c, _ in self._coins], "live": bool(self._coins)},
@@ -790,11 +817,17 @@ class LiveMux:
                  if self._moved("q", s, t := self._stock.latest(s), now, self._panel_push_s)]
         if moved:
             out.append(f"event: quotes\ndata: {_json.dumps({'ticks': moved})}\n\n")
-        if self._news_live and self._news_seq:
+        if self._news_owner and self._news_seq:
             seq = self._news_seq(self._news_owner)
             if seq != self._news_at:
                 self._news_at = seq
                 out.append(f"event: news\ndata: {_json.dumps({'seq': seq})}\n\n")
+        if self._watch_events:
+            for kind in _EVENT_KINDS:
+                seq = event_seq(kind)
+                if seq != self._event_at.get(kind):
+                    self._event_at[kind] = seq
+                    out.append(f"event: {kind}\ndata: {_json.dumps({'seq': seq})}\n\n")
         coins = [{**t, "symbol": c, "product": c} for c, pair in self._coins
                  if self._moved("c", c, t := self._crypto.latest(pair), now, self._coin_push_s, skip_stale=False)]
         if coins:

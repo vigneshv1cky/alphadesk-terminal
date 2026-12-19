@@ -244,6 +244,7 @@ async def _serve() -> None:
         # machine's boot, so 0 would skip the first interval on a fresh
         # container (#264).
         last: dict[str, float] = {}
+        edgar_last = float("-inf")
         while True:
             if scrape_loop.switched_on():
                 try:
@@ -252,7 +253,17 @@ async def _serve() -> None:
                         log.info("scraped: %s", done)
                 except Exception as exc:
                     log.warning("scrape cycle failed: %s", exc)
-            await asyncio.sleep(60)
+            # Refresh public SEC EDGAR 8-K / 6-K / Schedule 13D/G Atom feeds
+            # every 30s (gzipped ~62 ms each) while at least one reader is
+            # active, pushing new accessions to open tabs over SSE.
+            now_m = time.monotonic()
+            if now_m - edgar_last >= scrape_loop.EDGAR_EVERY_S and scrape_loop._anyone_active():
+                edgar_last = now_m
+                try:
+                    await loop.run_in_executor(pool, scrape_loop.refresh_edgar_feed)
+                except Exception as exc:
+                    log.debug("edgar live feed refresh failed: %s", exc)
+            await asyncio.sleep(15)
 
     async def _news_watch_loop():
         """The scraped news sources, asked about each reader's watch list

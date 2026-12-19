@@ -121,8 +121,10 @@ def test_tradingview_respects_cache_and_maps_arca_and_class_dots(monkeypatch):
     tv = webnews.TradingViewNews()
     since = datetime.now(timezone.utc) - timedelta(hours=1)
     assert len(tv.fetch(since, limit=10)) == 1
+    after_first = len(calls)
+    assert after_first >= 1
     assert len(tv.fetch(since, limit=10)) == 1
-    assert len(calls) == 1, "second market-wide call before max-age expiry must reuse cached copy"
+    assert len(calls) == after_first, "second market-wide call before max-age expiry must reuse cached copy"
 
     calls.clear()
     tv.fetch(since, limit=10, symbols=["SPY"])

@@ -103,14 +103,27 @@ export const useEarningsFiled = (symbol: string, reportDay?: string) =>
  * page's Filings and Earnings scopes and the "Just filed" tile all read this
  * ONE request rather than each asking EDGAR separately. Filtering by item
  * happens on the rows, not in the query, for the same reason. */
-export const useFilingFeed = () =>
-  useQuery({
+export const useFilingFeed = () => {
+  const qc = useQueryClient()
+  const live = useLiveEnabled()
+  useEffect(() => {
+    if (!live) return
+    let t: number | null = null
+    const bump = () => {
+      if (t != null) return
+      t = window.setTimeout(() => { t = null; void qc.invalidateQueries({ queryKey: keys.filingFeed() }) }, 350)
+    }
+    const stop = watch({ events: true, onFiling: bump })
+    return () => { stop(); if (t != null) clearTimeout(t) }
+  }, [live, qc])
+  return useQuery({
     queryKey: keys.filingFeed(),
     queryFn: ({ signal }) => on(signal).filingFeed(120),
-    staleTime: 60_000,
-    refetchInterval: 3 * 60_000,
+    staleTime: 25_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: true,
   })
+}
 
 export const useTranscripts = (symbol: string) =>
   useQuery({
@@ -163,7 +176,13 @@ export const useNews = () => {
   const live = useLiveEnabled()
   useEffect(() => {
     if (!live) return
-    return watch({ news: true, onNews: () => { void qc.invalidateQueries({ queryKey: keys.news }) } })
+    let t: number | null = null
+    const bump = () => {
+      if (t != null) return
+      t = window.setTimeout(() => { t = null; void qc.invalidateQueries({ queryKey: keys.news }) }, 400)
+    }
+    const stop = watch({ news: true, onNews: bump })
+    return () => { stop(); if (t != null) clearTimeout(t) }
   }, [live, qc])
   return useQuery({ queryKey: keys.news, queryFn: ({ signal }) => on(signal).news(), refetchInterval: 60_000 })
 }
@@ -194,7 +213,7 @@ export const useSectorBreadth = () =>
   useQuery({ queryKey: keys.sectorBreadth, queryFn: ({ signal }) => on(signal).sectorBreadth(), refetchInterval: 60_000 })
 
 export const useMovers = () =>
-  useQuery({ queryKey: keys.movers, queryFn: ({ signal }) => on(signal).movers(20), refetchInterval: 120_000 })
+  useQuery({ queryKey: keys.movers, queryFn: ({ signal }) => on(signal).movers(20), refetchInterval: 30_000 })
 
 /** Quotes for a whole basket in ONE request.
  *
@@ -283,7 +302,7 @@ export const useIndices = () =>
   useQuery({ queryKey: keys.indices, queryFn: ({ signal }) => on(signal).indices(), refetchInterval: 60_000 })
 
 export const useCrypto = () =>
-  useQuery({ queryKey: keys.crypto, queryFn: ({ signal }) => on(signal).crypto(20), refetchInterval: 120_000 })
+  useQuery({ queryKey: keys.crypto, queryFn: ({ signal }) => on(signal).crypto(20), refetchInterval: 30_000 })
 
 /** Quote for one symbol. Disabled when there is no symbol, so a widget can
  * mount before the board has been scoped without firing a bad request. */

@@ -204,7 +204,10 @@ def sweep_user(user_id: str, budget: int = ASKS_PER_PASS) -> int:
             # pushed the market-wide poll's "since" up to the minute of the
             # last watch-list pass, and a story the site lists late was never
             # asked for.
-            stored += len(news._save(news._merge_feeds([dicts]), user_id, owner))
+            added = len(news._save(news._merge_feeds([dicts]), user_id, owner))
+            if added:
+                stored += added
+                news.bump_stream_seq(user_id)
 
     for symbol in symbols:
         for provider in first:

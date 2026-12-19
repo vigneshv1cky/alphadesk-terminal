@@ -182,15 +182,159 @@ def _tv_items(params: dict[str, str]) -> list[dict]:
     return items
 
 
+_TV_CRYPTO_EX = frozenset({"CRYPTO", "COINBASE", "BINANCE", "BITSTAMP", "KRAKEN"})
+_TV_CRYPTO_PAIRS = {
+    "BTCUSD": "BTC-USD", "ETHUSD": "ETH-USD", "SOLUSD": "SOL-USD",
+    "XRPUSD": "XRP-USD", "DOGEUSD": "DOGE-USD", "ADAUSD": "ADA-USD",
+    "AVAXUSD": "AVAX-USD", "LINKUSD": "LINK-USD", "LTCUSD": "LTC-USD",
+    "BCHUSD": "BCH-USD", "DOTUSD": "DOT-USD", "UNIUSD": "UNI-USD",
+    "BTCUSDT": "BTC-USD", "ETHUSDT": "ETH-USD", "SOLUSDT": "SOL-USD",
+}
+
+#: Market-wide TradingView wire channels fanned out in parallel (2026-12-18).
+#: A single `market=stock` call returned 200 items dominated by Reuters and
+#: TradingView (only 7 Dow Jones, 0 Benzinga, 0 PR Newswire, 0 GlobeNewswire).
+#: Fanning out across the primary wires + crypto lifts coverage ~6x (28–143 ms
+#: each, CloudFront-cached, structured US tickers).
+_TV_WIRE_QUERIES: tuple[dict[str, str], ...] = (
+    {"provider": "dow-jones"},
+    {"provider": "benzinga"},
+    {"provider": "prnewswire"},
+    {"provider": "globenewswire"},
+    {"provider": "seekingalpha"},
+    {"provider": "reuters"},
+    {"market": "crypto"},
+)
+
+#: Direct primary wire RSS feeds (`s-maxage=60` — 10x fresher than TradingView's
+#: 10-minute CDN cache). Best-effort with a 60s local memo; any single feed
+#: blip is silently ignored so TradingView & keyed feeds are never slowed down.
+_DIRECT_WIRE_RSS: tuple[tuple[str, str, str], ...] = (
+    ("globenewswire", "GlobeNewswire",
+     "https://www.globenewswire.com/RssFeed/orgclass/1/feedTitle/GlobeNewswire%20-%20News%20about%20Public%20Companies"),
+    ("prnewswire", "PR Newswire",
+     "https://www.prnewswire.com/rss/news-releases-list.rss"),
+    ("seekingalpha", "Seeking Alpha",
+     "https://seekingalpha.com/market_currents.xml"),
+)
+_DIRECT_RSS_TTL_S = 60.0
+_direct_rss_lock = threading.Lock()
+_direct_rss_memo: dict[str, tuple[float, list[Article]]] = {}
+_EXCH_TICKER_RE = re.compile(
+    r"\(\s*(?:NASDAQ|NYSE|NYSE\s+AMERICAN|NYSE\s+ARCA|AMEX|OTCQB|OTCQX)\s*[:\-]\s*([A-Z]{1,5}(?:\.[A-Z])?)\s*\)",
+    re.I,
+)
+_GNW_STOCK_CAT_RE = re.compile(r"^(?:NASDAQ|NYSE|NYSE\s*AMERICAN|AMEX)\s*:\s*([A-Z]{1,5}(?:\.[A-Z])?)$", re.I)
+
+
 def tv_tickers(related) -> list[str]:
-    """The US tickers out of an item's related symbols ("NASDAQ:IEP"). Pure."""
+    """The US stock tickers (and major crypto pairs) out of an item's related
+    symbols ("NASDAQ:IEP", "CRYPTO:BTCUSD"). Pure."""
     out: list[str] = []
     for r in related or []:
         raw = str((r or {}).get("symbol") if isinstance(r, dict) else r or "")
         exchange, _, ticker = raw.partition(":")
-        ticker = ticker.strip().upper().replace(".", "-")
-        if exchange in _TV_US and ticker and ticker not in out:
-            out.append(ticker)
+        ex_u = exchange.strip().upper()
+        t_clean = ticker.strip().upper()
+        if ex_u in _TV_US:
+            sym = t_clean.replace(".", "-")
+            if sym and sym not in out:
+                out.append(sym)
+        elif ex_u in _TV_CRYPTO_EX:
+            sym = _TV_CRYPTO_PAIRS.get(t_clean)
+            if sym and sym not in out:
+                out.append(sym)
+    return out
+
+
+def _direct_wire_rss_articles(floor: float) -> list[Article]:
+    """Fetch primary press-wire RSS feeds (GlobeNewswire Public Co, PR Newswire,
+    Seeking Alpha Market Currents) with a 60s memo. Pure best-effort; never
+    raises on network/XML issues."""
+    from concurrent.futures import ThreadPoolExecutor
+    from email.utils import parsedate_to_datetime
+    import xml.etree.ElementTree as ET
+
+    now = time.monotonic()
+
+    def _one(spec: tuple[str, str, str]) -> list[Article]:
+        slug, label, url = spec
+        with _direct_rss_lock:
+            hit = _direct_rss_memo.get(slug)
+            if hit and now < hit[0]:
+                return hit[1]
+        try:
+            text, _ = _get(url, "application/rss+xml, application/xml, text/xml, */*", timeout=6.0)
+            if not text.lstrip().startswith("<"):
+                with _direct_rss_lock:
+                    _direct_rss_memo[slug] = (time.monotonic() + _DIRECT_RSS_TTL_S, [])
+                return []
+            root = ET.fromstring(text)
+        except Exception:
+            with _direct_rss_lock:
+                _direct_rss_memo[slug] = (time.monotonic() + _DIRECT_RSS_TTL_S, [])
+            return []
+        parsed: list[Article] = []
+        for item in root.findall(".//item")[:40]:
+            title = _plain(item.findtext("title") or "")
+            link = (item.findtext("link") or "").strip()
+            guid = (item.findtext("guid") or link or title).strip()
+            pub_raw = (item.findtext("pubDate") or "").strip()
+            desc = _plain(item.findtext("description") or "")[:360]
+            if not title or not pub_raw:
+                continue
+            try:
+                dt = parsedate_to_datetime(pub_raw)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                ts = dt.timestamp()
+            except Exception:
+                continue
+            syms: list[str] = []
+            # 1. Structured <category> stock tags (GlobeNewswire & Seeking Alpha)
+            for cat in item.findall("category"):
+                ct = (cat.text or "").strip()
+                dom = (cat.attrib.get("domain") or "").lower()
+                if "stock" in dom or ":" in ct:
+                    m = _GNW_STOCK_CAT_RE.match(ct)
+                    if m:
+                        s = m.group(1).upper().replace(".", "-")
+                        if s not in syms:
+                            syms.append(s)
+                elif slug == "seekingalpha" and re.fullmatch(r"[a-zA-Z]{1,5}", ct):
+                    s = ct.upper()
+                    if s not in syms:
+                        syms.append(s)
+            # 2. Exchange-prefixed tickers in title/description (PR Newswire etc.)
+            for m in _EXCH_TICKER_RE.finditer(f"{title} {desc}"):
+                s = m.group(1).upper().replace(".", "-")
+                if s not in syms:
+                    syms.append(s)
+            if not syms:
+                continue
+            aid = f"wire-{slug}-{hashlib.sha1(guid.encode('utf-8', 'ignore')).hexdigest()[:16]}"
+            parsed.append(Article(
+                id=aid,
+                title=title,
+                summary=desc,
+                url=link,
+                published_at=_iso(ts),
+                symbols=syms[:MAX_STORY_TICKERS],
+                source=label,
+            ))
+        with _direct_rss_lock:
+            _direct_rss_memo[slug] = (time.monotonic() + _DIRECT_RSS_TTL_S, parsed)
+        return parsed
+
+    out: list[Article] = []
+    with ThreadPoolExecutor(max_workers=len(_DIRECT_WIRE_RSS)) as pool:
+        for batch in pool.map(_one, _DIRECT_WIRE_RSS):
+            for a in batch:
+                try:
+                    if _epoch(datetime.fromisoformat(a.published_at.replace("Z", "+00:00"))) >= floor:
+                        out.append(a)
+                except Exception:
+                    pass
     return out
 
 
@@ -231,11 +375,10 @@ class TradingViewNews:
     capabilities: tuple[str, ...] = ()
     READS_SYMBOL = True
     PAGES_BACK = False
-    READS_CRYPTO = False
+    READS_CRYPTO = True
     MARKET_WIDE = True
-    #: Asked about the reader's watch list (ingest/news_watch.py), no oftener
-    #: than this per symbol: its copies are ten minutes old at most anyway.
-    WATCH_EVERY_S = 600.0
+    #: Asked about the reader's watch list (ingest/news_watch.py).
+    WATCH_EVERY_S = 180.0
 
     def __init__(self, *, api_key: str | None = None, api_secret: str | None = None) -> None:
         pass
@@ -244,12 +387,57 @@ class TradingViewNews:
               symbols: list[str] | None = None) -> list[Article]:
         floor = _epoch(since)
         if not symbols:
-            return tv_articles(_tv_items({"market": "stock", "market_country": "US"}), floor - TV_LAG_S, limit)
+            from concurrent.futures import ThreadPoolExecutor
+
+            def _fetch_tv(q: dict[str, str]) -> list[dict]:
+                try:
+                    return _tv_items(q)
+                except Exception:
+                    return []
+
+            items: list[dict] = []
+            seen_ids: set[str] = set()
+            with ThreadPoolExecutor(max_workers=len(_TV_WIRE_QUERIES) + 1) as pool:
+                f_rss = pool.submit(_direct_wire_rss_articles, floor)
+                tv_futs = [pool.submit(_fetch_tv, q) for q in _TV_WIRE_QUERIES]
+                for fut in tv_futs:
+                    for it in fut.result():
+                        ident = str(it.get("id") or "")
+                        if ident and ident not in seen_ids:
+                            seen_ids.add(ident)
+                            items.append(it)
+                rss_arts = f_rss.result() or []
+            if not items:
+                items = _tv_items({"market": "stock", "market_country": "US"})
+            arts = tv_articles(items, floor - TV_LAG_S, max(limit, 400))
+            # Merge direct 60s-cached press-wire RSS ahead of TradingView duplicates
+            merged: list[Article] = []
+            seen_url: set[str] = set()
+            seen_norm: set[str] = set()
+            for a in [*rss_arts, *arts]:
+                nk = re.sub(r"[^a-z0-9]+", " ", (a.title or "").lower()).strip()[:90]
+                uk = (a.url or "").split("?", 1)[0].rstrip("/").lower()
+                if (uk and uk in seen_url) or (len(nk) >= 28 and nk in seen_norm):
+                    continue
+                if uk:
+                    seen_url.add(uk)
+                if len(nk) >= 28:
+                    seen_norm.add(nk)
+                merged.append(a)
+            merged.sort(key=lambda a: a.published_at, reverse=True)
+            return merged[:max(limit, 300)]
         out: list[Article] = []
         seen: set[str] = set()
         for raw in symbols:
             sym = str(raw or "").strip().upper()
-            if not sym or "-USD" in sym:
+            if not sym:
+                continue
+            if "-USD" in sym:
+                # Crypto symbols use Yahoo Finance per-symbol RSS cleanly
+                for a in yahoo_rss_articles(sym, floor, limit):
+                    if a.id not in seen:
+                        seen.add(a.id)
+                        out.append(a)
                 continue
             for a in tv_articles(self._symbol_items(sym), floor, limit, sym):
                 if a.id not in seen:

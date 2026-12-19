@@ -1238,7 +1238,7 @@ def stream_symbols(raw: str, cap: int = 10_000, extra: str = "") -> tuple[list[s
 
 @app.get("/api/stream")
 async def api_stream(request: Request, trades: str = "", quotes: str = "", crypto: str = "", news: int = 0,
-                     tab: str = ""):
+                     events: int = 0, tab: str = ""):
     """Every live surface of one browser tab on ONE Server-Sent Events
     connection (2026-09-15): `trades` for the charted symbols (a frame per
     print), `quotes` for panel rows and `crypto` for coins (latest prices,
@@ -1287,10 +1287,14 @@ async def api_stream(request: Request, trades: str = "", quotes: str = "", crypt
         # stories as they publish; each is stored as theirs and the tab is told
         # to reread its list. Other feeds have no real-time stream and stay polled.
         news_stream, news_owner = streams.news_for_current_user() if news else (None, None)
+        if news and not news_owner:
+            from alphadesk.identity import request_user as _req_user
+            news_owner = _req_user()
         from alphadesk.ingest.news import stream_seq
         return streams.LiveMux(stock, coins, clean(trades, "/"), clean(quotes), clean(crypto, "/"),
                                panel_push_s=_PANEL_PUSH_S, coin_push_s=_CRYPTO_MIN_PUSH_S, pair_of=coin_pair,
-                               news=news_stream, news_owner=news_owner, news_seq=stream_seq)
+                               news=news_stream, news_owner=news_owner, news_seq=stream_seq,
+                               watch_events=bool(events or news))
 
     mux = await run_in_threadpool(setup)
 

@@ -98,6 +98,7 @@ log = logging.getLogger("alphadesk.providers.scraped")
 # is store.prune_vendor_data, like every other vendor table.
 _PAST_DAY_TTL_S = 7 * 86_400
 _LIVE_DAY_TTL_S = 900.0
+_HALTS_TTL_S = 60.0
 
 # The splits list is one answer whatever date is asked for, so it is kept
 # under one name — see split_calendar. Treated as a LIVE day (15 minutes),
@@ -227,11 +228,18 @@ def _get_text(url: str, timeout: float = 20.0) -> str:
     from urllib.request import Request, urlopen
 
     _slot()
-    req = Request(url, headers={"User-Agent": "AlphaDesk/1.0 (market research terminal)",
-                                "Accept": "application/xml, text/xml, text/plain, */*"})
+    req = Request(url, headers={
+        "User-Agent": "AlphaDesk/1.0 (market research terminal)",
+        "Accept": "application/xml, text/xml, text/plain, */*",
+        "Accept-Encoding": "gzip",
+    })
     try:
         with urlopen(req, timeout=timeout) as resp:
-            return resp.read().decode("utf-8", "replace")
+            raw = resp.read()
+            if (resp.headers.get("Content-Encoding") or "").lower().strip() == "gzip":
+                import gzip
+                raw = gzip.decompress(raw)
+            return raw.decode("utf-8", "replace")
     except HTTPError as exc:
         raise ProviderError(f"scraped source refused ({exc.code})") from exc
     except (URLError, TimeoutError) as exc:
@@ -841,10 +849,14 @@ class NasdaqCalendars:
     def trading_halts(self, limit: int = 100) -> list[dict] | None:
         """The halts, from the SHARED STORE the background loop keeps fresh
         (2026-09-25, #71) — a reader never waits for this scrape. Missing or
-        stale, it is queued and this answers with nothing rather than
-        holding the page; the loop refreshes it every couple of minutes, so
-        "nothing" is a state that lasts one cycle at most."""
-        rows = cached_day("halts", "today")
+        stale (>60s), it is queued and this answers with nothing rather than
+        holding the page; the loop refreshes it every 30s."""
+        from alphadesk.ledger import store
+        try:
+            rows = store.get_scraped("nasdaq", "halts", _key("today"), _HALTS_TTL_S)
+        except Exception as exc:
+            log.debug("scraped read halts: %s", exc)
+            rows = None
         if rows is None:
             raise_if_failing("halts")
             self._fill_days("halts", ["today"])

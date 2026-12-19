@@ -47,7 +47,12 @@ export type Watch = {
   crypto?: string[]
   /** The reader's real-time news: told when a story has been stored. */
   news?: boolean
+  /** Public/background server events: live halts, SEC filings, completed AI briefs. */
+  events?: boolean
   onNews?: (seq: number) => void
+  onHalts?: (seq: number) => void
+  onFiling?: (seq: number) => void
+  onBrief?: (seq: number) => void
   /** One print for a charted symbol. */
   onTrade?: (t: TradeTick) => void
   /** Whether the server could subscribe each charted symbol. */
@@ -69,21 +74,23 @@ let timer: number | null = null
 
 /** The connection URL for everything watched, or null for nothing. Sorted,
  * so the same set in a different mount order is the same connection. */
-export function liveUrl(all: Iterable<Pick<Watch, "trades" | "quotes" | "crypto" | "news">>): string | null {
+export function liveUrl(all: Iterable<Pick<Watch, "trades" | "quotes" | "crypto" | "news" | "events">>): string | null {
   const t = new Set<string>(), q = new Set<string>(), c = new Set<string>()
-  let news = false
+  let news = false, events = false
   for (const w of all) {
     w.trades?.forEach(s => s && t.add(s.toUpperCase()))
     w.quotes?.forEach(s => s && q.add(s.toUpperCase()))
     w.crypto?.forEach(s => s && c.add(s.toUpperCase()))
     news = news || !!w.news
+    events = events || !!w.events
   }
-  if (!t.size && !q.size && !c.size && !news) return null
+  if (!t.size && !q.size && !c.size && !news && !events) return null
   const p = new URLSearchParams()
   if (t.size) p.set("trades", [...t].sort().join(","))
   if (q.size) p.set("quotes", [...q].sort().join(","))
   if (c.size) p.set("crypto", [...c].sort().join(","))
   if (news) p.set("news", "1")
+  if (events) p.set("events", "1")
   return `/api/stream?${p.toString()}`
 }
 
@@ -132,6 +139,18 @@ function open(url: string) {
   es.addEventListener("news", e => frame<{ seq?: number }>(e, d => {
     if (conn !== current) return
     watches.forEach(w => w.news && w.onNews?.(d.seq ?? 0))
+  }))
+  es.addEventListener("halts", e => frame<{ seq?: number }>(e, d => {
+    if (conn !== current) return
+    watches.forEach(w => (w.events || w.news) && w.onHalts?.(d.seq ?? 0))
+  }))
+  es.addEventListener("filing", e => frame<{ seq?: number }>(e, d => {
+    if (conn !== current) return
+    watches.forEach(w => (w.events || w.news) && w.onFiling?.(d.seq ?? 0))
+  }))
+  es.addEventListener("brief", e => frame<{ seq?: number }>(e, d => {
+    if (conn !== current) return
+    watches.forEach(w => (w.events || w.news) && w.onBrief?.(d.seq ?? 0))
   }))
   es.addEventListener("crypto", e => frame<{ ticks?: PriceTick[] }>(e, d => {
     if (conn !== current || !d.ticks?.length) return

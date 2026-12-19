@@ -123,10 +123,17 @@ def _get(url: str, timeout: float = 15.0) -> bytes:
         time.sleep(wait)
     if time.monotonic() < _blocked_until:          # a block landed while this caller waited its turn
         raise EdgarRateLimited("SEC EDGAR paused after a rate-limit block")
-    req = urllib.request.Request(url, headers={"User-Agent": _user_agent()})
+    req = urllib.request.Request(url, headers={
+        "User-Agent": _user_agent(),
+        "Accept-Encoding": "gzip",
+    })
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read()
+            raw = resp.read()
+            if (resp.headers.get("Content-Encoding") or "").lower().strip() == "gzip":
+                import gzip
+                raw = gzip.decompress(raw)
+            return raw
     except urllib.error.HTTPError as exc:
         body = b""
         try:

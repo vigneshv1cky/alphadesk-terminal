@@ -1,9 +1,11 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ExternalLink, RefreshCw, ShieldCheck, Sparkles, X } from "lucide-react"
 import { api, on, type MoverBrief, type RadarRow } from "@/lib/api"
 import { useBoardSymbols } from "@/lib/boardSymbols"
+import { useLiveEnabled } from "@/lib/liveState"
+import { watch } from "@/lib/liveStream"
 import { useUserKeys } from "@/lib/queries"
 import { newsTime } from "@/lib/newsClock"
 import { AiAuditLogPanel } from "@/components/AiAuditLogPanel"
@@ -67,6 +69,8 @@ function fmtHaltTime(raw: string | null | undefined): string {
 
 export default function RadarPage() {
   const navigate = useNavigate()
+  const qc = useQueryClient()
+  const live = useLiveEnabled()
   const { symbols, add } = useBoardSymbols()
   const { data: userKeys } = useUserKeys()
   const aiOn = Boolean(userKeys?.ai_enabled)
@@ -76,6 +80,7 @@ export default function RadarPage() {
   const [showLogs, setShowLogs] = useState(false)
   const [pickedKey, setPickedKey] = useState<string | null>(null)
   const [briefs, setBriefs] = useState<Record<string, MoverBrief>>({})
+  const [livePrices, setLivePrices] = useState<Record<string, number>>({})
   const [loadingSyms, setLoadingSyms] = useState<Record<string, boolean>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null)
@@ -84,15 +89,53 @@ export default function RadarPage() {
   const radar = useQuery({
     queryKey: ["radar", 20],
     queryFn: ({ signal }) => on(signal).radar(20),
-    // Poll quickly while event-triggered mover briefs are completing in the
-    // background so rows fill in automatically without clicking.
-    refetchInterval: q => ((q.state.data?.auto_brief?.queued ?? 0) > 0 ? 4_000 : 45_000),
+    // SSE pushes halts, news & completed AI briefs in <0.5s; keep a calm
+    // backstop poll (6s while auto-briefing, 30s otherwise).
+    refetchInterval: q => ((q.state.data?.auto_brief?.queued ?? 0) > 0 ? 6_000 : 30_000),
     refetchIntervalInBackground: true,
     staleTime: 3_000,
     retry: false,
   })
 
   const allRows = useMemo(() => radar.data?.rows ?? [], [radar.data])
+  const watchSymsKey = useMemo(() => {
+    const uniq = [...new Set(allRows.map(r => r.symbol).filter(Boolean))].slice(0, 60).sort()
+    return uniq.join(",")
+  }, [allRows])
+
+  // Subscribe /radar to the tab's single live SSE stream: real-time row prices
+  // plus instant push when new Nasdaq halts, news or AI briefs land.
+  useEffect(() => {
+    if (!live) return
+    let t: number | null = null
+    const bump = () => {
+      if (t != null) return
+      t = window.setTimeout(() => { t = null; void qc.invalidateQueries({ queryKey: ["radar", 20] }) }, 350)
+    }
+    const quotes = watchSymsKey ? watchSymsKey.split(",") : []
+    const stop = watch({
+      quotes,
+      events: true,
+      news: true,
+      onQuotes: ticks => {
+        setLivePrices(prev => {
+          let changed = false
+          const next = { ...prev }
+          for (const tk of ticks) {
+            if (!tk.stale && typeof tk.price === "number" && next[tk.symbol] !== tk.price) {
+              next[tk.symbol] = tk.price
+              changed = true
+            }
+          }
+          return changed ? next : prev
+        })
+      },
+      onHalts: bump,
+      onBrief: bump,
+      onNews: bump,
+    })
+    return () => { stop(); if (t != null) clearTimeout(t) }
+  }, [live, watchSymsKey, qc])
 
   const briefFor = (row: RadarRow): MoverBrief | null => briefs[row.symbol] ?? row.brief ?? null
 
@@ -327,9 +370,9 @@ export default function RadarPage() {
                         )
                       })()}
                       <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{r.name}</span>
-                      {(r.price != null || r.change_pct != null) && (
+                      {(livePrices[r.symbol] != null || r.price != null || r.change_pct != null) && (
                         <>
-                          <span className="tnum text-body font-semibold text-foreground">{fmtPrice(r.price)}</span>
+                          <span className="tnum text-body font-semibold text-foreground">{fmtPrice(livePrices[r.symbol] ?? r.price)}</span>
                           <span className={cn("tnum w-[72px] text-right text-body font-bold",
                             r.change_pct == null ? "text-muted-foreground" : up ? "text-gain" : "text-loss")}>
                             {fmtPct(r.change_pct)}

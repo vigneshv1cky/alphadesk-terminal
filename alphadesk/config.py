@@ -137,7 +137,7 @@ CHART_MAX_MEDIAN_GAP_MIN = float(env_value("CHART_MAX_MEDIAN_GAP_MIN", "2.0"))
 # Benzinga now arrives over the held socket in seconds (ingest/stream.py);
 # this interval is what the feeds WITHOUT a stream — FMP, Polygon — cost in
 # freshness, and four cycles an hour is still nothing against their limits.
-NEWS_REFRESH_MINUTES = float(env_value("NEWS_REFRESH_MINUTES", "5"))
+NEWS_REFRESH_MINUTES = float(env_value("NEWS_REFRESH_MINUTES", "2"))
 # TWO DAYS (2026-09-17, the owner's call — it was 36 hours). This is both the
 # window a reader opens on and how far back a feed is asked on a cold start,
 # so "yesterday and the day before" is there without pressing Load older.
