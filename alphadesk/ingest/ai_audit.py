@@ -35,7 +35,7 @@ from alphadesk.ledger import store
 
 log = logging.getLogger("alphadesk.ai_audit")
 
-MAX_AUDITS_PER_HOUR = 40
+MAX_AUDITS_PER_HOUR = 6
 
 _lock = threading.Lock()
 _executor: ThreadPoolExecutor | None = None
@@ -321,7 +321,8 @@ def _run_llm_audit(
             ],
             model=auditor_model,
             session_id=f"alphadesk-audit-{kind}-{symbol}",
-            max_tokens=900,
+            max_tokens=450,
+            effort="none",
         )
         if isinstance(raw, dict):
             used_auditor = auditor_model

@@ -19,7 +19,7 @@ def test_extract_json_and_verbatim_quote_check():
     assert ai_client.quote_in_text("“non-GAAP”", 'Reported "non-GAAP" diluted EPS of $0.85.')
     assert not ai_client.quote_in_text("invented number $9.9B", "Reported revenue of $1.4B.")
     assert ai_client.chat_model() == "deepseek-v4.1-flash-fast"
-    assert ai_client.deep_model() == "kimi-k3.1-pro"
+    assert ai_client.deep_model() == "deepseek-v4.1-flash"
 
 
 def test_non_english_web_search_filter():

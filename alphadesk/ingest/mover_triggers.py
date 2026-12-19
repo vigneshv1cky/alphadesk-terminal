@@ -26,12 +26,12 @@ from alphadesk import ai_client, identity
 
 log = logging.getLogger("alphadesk.mover_triggers")
 
-MIN_MOVE_PCT = 3.0
-MAX_WORKERS = 3
-MAX_PER_HOUR = 200
-MAX_BATCH = 40
-COOLDOWN_S = 1800.0        # 30 minutes per (owner, symbol)
-ACTIVE_WINDOW_S = 48 * 3600.0
+MIN_MOVE_PCT = 8.0
+MAX_WORKERS = 2
+MAX_PER_HOUR = 25
+MAX_BATCH = 10
+COOLDOWN_S = 4 * 3600.0    # 4 hours per (owner, symbol)
+ACTIVE_WINDOW_S = 2 * 3600.0
 
 _lock = threading.Lock()
 _executor: ThreadPoolExecutor | None = None

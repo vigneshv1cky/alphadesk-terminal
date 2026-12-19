@@ -24,7 +24,7 @@ def test_select_candidates_prioritizes_halts_and_large_stock_movers():
         {"symbol": "HALTED", "category": "stocks", "kind": "halt", "change_pct": 0.0, "halted": True},
     ]
     picked = mt.select_candidates(rows, already_cached={"CACHED"})
-    assert [r["symbol"] for r in picked] == ["HALTED", "BIGDN", "BIGUP", "MIDDN"]
+    assert [r["symbol"] for r in picked] == ["HALTED", "BIGDN", "BIGUP"]
 
 
 def test_trigger_for_rows_respects_kill_switch_cooldown_and_attaches_to_radar(tmp_path, monkeypatch):

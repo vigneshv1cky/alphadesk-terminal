@@ -42,7 +42,7 @@ DEFAULT_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
 #     Exhibit 99.1 extraction and Earnings call transcript takeaways.
 DEFAULT_CHAT_MODEL = "deepseek-v4.1-flash-fast"
 DEFAULT_BG_MODEL = "deepseek-v4.1-flash"
-DEFAULT_DEEP_MODEL = "kimi-k3.1-pro"
+DEFAULT_DEEP_MODEL = "deepseek-v4.1-flash"
 DEFAULT_EMBED_MODEL = "qwen3-embedding-8b"
 DEFAULT_DECISION_URL = "https://opencode.ai/inference/go/systemone/v1"
 DEFAULT_DECISION_MODEL = "jev-1.14"
@@ -252,16 +252,17 @@ def chat_json(
     model: str | None = None,
     session_id: str = "alphadesk-extract",
     max_tokens: int = 900,
+    effort: str | None = None,
 ) -> dict[str, Any] | None:
     """Ask for a structured JSON object, falling back if the server rejects
     response_format."""
     try:
         text = chat(messages, model=model, session_id=session_id, max_tokens=max_tokens,
-                    temperature=0.0, json_mode=True)
+                    temperature=0.0, json_mode=True, effort=effort)
     except AIError as exc:
         if "HTTP 400" in str(exc) or "HTTP 422" in str(exc):
             text = chat(messages, model=model, session_id=session_id, max_tokens=max_tokens,
-                        temperature=0.0, json_mode=False)
+                        temperature=0.0, json_mode=False, effort=effort)
         else:
             raise
     return extract_json(text)

@@ -899,7 +899,8 @@ def why_moving(
         [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": user_msg}],
         model=use_model,
         session_id=f"alphadesk-why-{sym}",
-        max_tokens=1400,
+        max_tokens=900,
+        effort="none",
     )
     if not raw or not isinstance(raw.get("summary"), str) or not raw["summary"].strip():
         raise ai_client.AIError("the model returned no brief")

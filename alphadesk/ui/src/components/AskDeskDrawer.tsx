@@ -186,7 +186,7 @@ export function AskDeskDrawer() {
             <button
               type="button"
               onClick={() => setDeep(d => !d)}
-              title={deep ? "Deep mode (Kimi K3.1 Pro — deeper synthesis)" : "Fast mode (DeepSeek V4.1 Flash Fast — ~1-2s)"}
+              title={deep ? "Deep mode (DeepSeek V4.1 Flash 1214 — reasoning on)" : "Fast mode (DeepSeek V4.1 Flash Fast — ~1-2s)"}
               className={btnCls({ size: "sm", active: deep })}
             >
               {deep ? "Deep" : "Fast"}
