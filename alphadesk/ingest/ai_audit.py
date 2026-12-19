@@ -147,6 +147,13 @@ def _num_in_source(num_str: str, source_norm: str) -> bool:
     return False
 
 
+_ANALYST_ATTR_RE = re.compile(
+    r"\b(?:initiat\w*|upgrad\w*|downgrad\w*|reiterat\w*|maintain\w*|reaffirm\w*|"
+    r"assign\w*|analyst\w*|brokerage|coverage|price\s+target)\b",
+    re.I,
+)
+
+
 def deterministic_checks(
     kind: str,
     symbol: str,
@@ -171,15 +178,25 @@ def deterministic_checks(
             "detail": f"Brief contained investment-advice wording: '{m_adv.group(0)}'.",
         })
     else:
+        src_lower = src.lower()
         for m_rat in _RATING_LABEL_RE.finditer(prose):
             phrase = m_rat.group(0)
-            if phrase.lower() not in src.lower():
-                issues.append({
-                    "severity": "high",
-                    "category": "advice_leak",
-                    "detail": f"Brief introduced unquoted rating wording: '{phrase}'.",
-                })
-                break
+            if phrase.lower() in src_lower:
+                continue
+            # Allow faithful paraphrasing of a third-party analyst action
+            # (e.g. headline "initiated at Buy" -> brief "initiated with a Buy
+            # rating") when the surrounding prose attributes it to an analyst
+            # and the core rating word appears in the source text.
+            ctx = prose[max(0, m_rat.start() - 80):min(len(prose), m_rat.end() + 80)]
+            core_word = phrase.lower().split()[0]
+            if _ANALYST_ATTR_RE.search(ctx) and re.search(rf"\b{re.escape(core_word)}\b", src_lower):
+                continue
+            issues.append({
+                "severity": "high",
+                "category": "advice_leak",
+                "detail": f"Brief introduced unquoted rating wording: '{phrase}'.",
+            })
+            break
 
     # 2. Claimed "no new SEC filing" when a fresh SEC filing with excerpt was provided
     if _NO_FILING_RE.search(prose) and "FRESH (<24h) SEC FILING" in src and "Excerpt:" in src:

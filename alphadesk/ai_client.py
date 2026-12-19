@@ -211,7 +211,10 @@ def chat(
         if not text:
             raise AIError("AI response was empty")
     elapsed = time.monotonic() - t0
-    if elapsed >= 8.0:
+    # Thinking/deep models naturally run ~15-25s; only warn on genuine stalls
+    # (>= 35s), while keeping a tighter >= 12s bar for interactive fast calls.
+    slow_bar = 35.0 if payload["model"] in (background_model(), deep_model()) else 12.0
+    if elapsed >= slow_bar:
         log.warning("ai_client slow call: %.1fs model=%s session=%s", elapsed, payload["model"], session_id)
     return text
 

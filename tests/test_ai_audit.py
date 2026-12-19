@@ -61,6 +61,28 @@ def test_deterministic_checks_catch_advice_missed_filing_quote_spam_and_unground
     }
     assert ai_audit.deterministic_checks("why_moving", "KYTX", quoted_ok, analyst_src) == []
 
+    # Paraphrased analyst initiation ("initiated at Buy" -> "initiated with a
+    # Buy rating") must NOT false-positive as advice_leak (caught on SABS/ZS).
+    para_src = "[N1] FRESH NEWS: Piper Sandler Initiates Coverage on ZS at Buy, Announces $240 Price Target"
+    para_ok = {
+        "has_catalyst": True,
+        "summary": "Piper Sandler initiated coverage of ZS with a Buy rating and a $240 price target.",
+        "timing": "News: Dec 18 · 8:00 AM ET",
+        "bullets": [{"text": "Analyst initiated at Buy with $240 target.", "source_ids": ["N1"]}],
+        "sources": [], "news_count": 1, "filing_count": 0,
+    }
+    assert "advice_leak" not in {i["category"] for i in ai_audit.deterministic_checks("why_moving", "ZS", para_ok, para_src)}
+
+    # Unattributed rating with no rating in sources STILL flags advice_leak!
+    unattr = {
+        "has_catalyst": True,
+        "summary": "Strong revenue growth gives ACME a Buy rating for long-term upside.",
+        "timing": "News: Dec 18",
+        "bullets": [{"text": "Revenue rose 20%.", "source_ids": ["N1"]}],
+        "sources": [], "news_count": 1, "filing_count": 0,
+    }
+    assert "advice_leak" in {i["category"] for i in ai_audit.deterministic_checks("why_moving", "ACME", unattr, "[N1] Revenue rose 20%.")}
+
 
 def test_cross_model_auditor_logs_verdicts_and_serves_api(store, monkeypatch):
     monkeypatch.setenv("ALPHADESK_AUTH", "off")
