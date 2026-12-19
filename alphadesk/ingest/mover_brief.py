@@ -530,7 +530,6 @@ def why_moving(
     halt_code: str | None = None,
     halt_reason: str | None = None,
     model: str | None = None,
-    audit_kind: str | None = None,
 ) -> dict[str, Any]:
     """Return a cached or freshly generated citation-linked catalyst brief for
     any stock, ETF, crypto, currency or commodity — including a plain-English
@@ -941,7 +940,7 @@ def why_moving(
         from alphadesk.ingest import ai_audit
         # Pass the complete `user_msg` (including observed move, ET clock, and
         # halt code/reason) so the auditor sees every fact the writer saw.
-        ai_audit.schedule_audit(owner, audit_kind or CACHE_KIND, sym, use_model, result, user_msg)
+        ai_audit.schedule_audit(owner, CACHE_KIND, sym, use_model, result, user_msg)
     except Exception:
         pass
     return {**result, "cached": False}

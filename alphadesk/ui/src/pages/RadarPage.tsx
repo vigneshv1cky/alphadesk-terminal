@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
-import { ExternalLink, RefreshCw, Sparkles, X } from "lucide-react"
+import { ExternalLink, RefreshCw, ShieldCheck, Sparkles, X } from "lucide-react"
 import { api, on, type MoverBrief, type RadarRow } from "@/lib/api"
 import { useBoardSymbols } from "@/lib/boardSymbols"
 import { useUserKeys } from "@/lib/queries"
 import { newsTime } from "@/lib/newsClock"
+import { AiAuditLogPanel } from "@/components/AiAuditLogPanel"
 import { QueryFailure } from "@/components/KeyPrompt"
 import { SymbolNews } from "@/components/SymbolNews"
 import { MarketChart } from "@/widgets/chart"
@@ -72,6 +73,7 @@ export default function RadarPage() {
 
   const [kind, setKind] = useState<KindFilter>("all")
   const [query, setQuery] = useState("")
+  const [showLogs, setShowLogs] = useState(false)
   const [pickedKey, setPickedKey] = useState<string | null>(null)
   const [briefs, setBriefs] = useState<Record<string, MoverBrief>>({})
   const [loadingSyms, setLoadingSyms] = useState<Record<string, boolean>>({})
@@ -175,9 +177,20 @@ export default function RadarPage() {
 
   return (
     <>
-      <div className="px-4 pt-2 min-[901px]:pl-[44px]">
-        <h1 className="mb-2 text-emph font-bold tracking-tight">Radar</h1>
+      <div className="mb-2 flex items-center justify-between gap-2 px-4 pt-2 min-[901px]:pl-[44px]">
+        <h1 className="text-emph font-bold tracking-tight">Radar</h1>
+        {aiOn && (
+          <Btn size="sm" variant={showLogs ? "strong" : "default"} onClick={() => setShowLogs(v => !v)}>
+            <ShieldCheck className="h-[12px] w-[12px]" aria-hidden="true" />
+            {showLogs ? "Hide AI logs" : "AI logs"}
+          </Btn>
+        )}
       </div>
+      {showLogs && (
+        <div className="collage !pt-0 mb-2.5">
+          <AiAuditLogPanel />
+        </div>
+      )}
       <div className="collage !pt-0">
         <Widget
           span={picked ? 7 : 12}

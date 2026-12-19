@@ -14,7 +14,6 @@ import { cn } from "@/lib/utils"
 
 const KIND_LABEL: Record<string, string> = {
   why_moving: "Why moving",
-  catalyst: "Catalysts",
   ask_desk: "Ask AlphaDesk",
   earnings_prebrief: "Pre-earnings",
   earnings_reaction: "Post-earnings",
