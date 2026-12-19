@@ -444,3 +444,46 @@ class TestCoinChartsSeeTradesNotMidpoints:
         assert [f for f in mux.frames(time.time()) if f.startswith("event: trade")] == []
         asyncio.run(market._on_trade(SimpleNamespace(symbol="BTC/USD", price=1.1, size=1, timestamp="t1")))
         assert len([f for f in mux.frames(time.time()) if f.startswith("event: trade")]) == 1
+
+
+class TestPhase2StreamsAndEvents:
+    """2026-12-18: Coinbase public crypto WS, Finnhub 50-symbol trade WS,
+    CompositeStream freshness routing, and LiveMux event frames."""
+
+    def test_coinbase_and_finnhub_parse_messages_and_composite_picks_fresher(self):
+        import json
+        cb = stream_mod._CoinbaseCryptoStream()
+        cb._on_message(json.dumps({
+            "type": "ticker", "product_id": "BTC-USD",
+            "price": "95100.50", "best_bid": "95100.00", "best_ask": "95101.00",
+            "last_size": "0.25", "time": "2026-12-18T22:00:00Z",
+        }))
+        # Alpaca-style BTC/USD normalizes to Coinbase BTC-USD transparently
+        assert cb.latest_trade("BTC/USD")["price"] == 95100.50
+        assert cb.latest("BTC/USD")["price"] == 95100.50
+
+        fh = stream_mod._FinnhubTradeStream("test-token")
+        fh._on_message(json.dumps({
+            "type": "trade",
+            "data": [{"s": "AAPL", "p": 337.75, "v": 100, "t": 1766095200000}],
+        }))
+        assert fh.latest_trade("AAPL")["price"] == 337.75
+
+        stale_sec = stream_mod._MarketStream()
+        stale_sec._last["AAPL"] = {"symbol": "AAPL", "price": 330.0, "size": 1, "at": "old", "received": time.time() - 25}
+        comp = stream_mod._CompositeStream(fh, stale_sec, "finnhub+iex")
+        assert comp.latest_trade("AAPL")["price"] == 337.75
+
+    def test_live_mux_pushes_halts_filing_and_brief_events(self):
+        mux = stream_mod.LiveMux(None, None, [], [], [], panel_push_s=5, coin_push_s=2,
+                                 pair_of=lambda s: None, watch_events=True)
+        hello = mux.open()
+        assert hello["events"] is True
+        assert mux.frames(time.time()) == []
+        stream_mod.bump_event("halts")
+        stream_mod.bump_event("brief")
+        frames = mux.frames(time.time())
+        assert any(f.startswith("event: halts\n") for f in frames)
+        assert any(f.startswith("event: brief\n") for f in frames)
+        assert mux.frames(time.time()) == []
+

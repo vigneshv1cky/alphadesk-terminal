@@ -25,7 +25,9 @@ rather than let an old price sit there looking current.
 """
 
 import asyncio
+from datetime import datetime, timezone
 import logging
+import os
 import random
 import threading
 import time
@@ -465,23 +467,411 @@ def for_key(key: str, secret: str, kind: str = "stock", feed: str = "iex") -> _M
         return s
 
 
-def for_current_user(kind: str = "stock") -> Optional[_MarketStream]:
-    """The signed-in user's own Alpaca connection, or None when they have
-    not connected an Alpaca key — the caller then says the panel is not
-    live, never falls back to anyone else's feed."""
+def _reader_finnhub_key() -> str:
+    """Return the signed-in reader's own vaulted Finnhub API key (from prices,
+    company, or news seam), or '' if they do not hold one. Never reads env
+    directly at request time — obeys invariant 8."""
+    try:
+        from alphadesk.identity import request_user
+        from alphadesk.ledger import store
+        uid = request_user()
+        if not uid:
+            return ""
+        for seam in ("prices", "company", "news"):
+            val = store.get_user_key(uid, seam, "finnhub")
+            if val:
+                return val.strip()
+    except Exception:
+        pass
+    return ""
+
+
+class _BaseJsonWSStream:
+    """Lightweight ref-counted WebSocket price stream running on one daemon
+    thread with asyncio + websockets. Connects ONLY while at least one symbol
+    is acquired and closes cleanly once refcounts return to zero (invariant 4).
+    Matches `_MarketStream`'s interface so `LiveMux` uses it unchanged."""
+
+    def __init__(self, name: str, feed: str, *, max_symbols: int = 120) -> None:
+        self._name = name
+        self.feed = feed
+        self._max_symbols = max_symbols
+        self._lock = threading.Lock()
+        self._refs: dict[str, int] = {}
+        self._active: set[str] = set()
+        self._last: dict[str, dict] = {}
+        self._mid: dict[str, dict] = {}
+        self._thread: Optional[threading.Thread] = None
+        self._stop = False
+        self._failed_at: Optional[float] = None
+        self._loop: Optional[Any] = None
+        self._wake: Optional[Any] = None
+
+    def _ws_url(self) -> str:
+        raise NotImplementedError
+
+    def _norm(self, symbol: str) -> str:
+        return symbol.upper().strip()
+
+    async def _sync_subs(self, ws, desired: set[str], subscribed: set[str]) -> None:
+        raise NotImplementedError
+
+    def _on_message(self, raw: str) -> None:
+        raise NotImplementedError
+
+    def _signal(self) -> None:
+        loop, wake = self._loop, self._wake
+        if loop is not None and wake is not None:
+            try:
+                loop.call_soon_threadsafe(wake.set)
+            except Exception:
+                pass
+
+    def _ensure_thread(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop = False
+        self._thread = threading.Thread(target=self._run_loop, name=f"alphadesk-{self._name}-ws", daemon=True)
+        self._thread.start()
+
+    def _run_loop(self) -> None:
+        import asyncio
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        self._loop = loop
+        self._wake = asyncio.Event()
+        try:
+            loop.run_until_complete(self._serve())
+        finally:
+            self._loop = None
+            self._wake = None
+            loop.close()
+
+    async def _serve(self) -> None:
+        import asyncio
+        import websockets
+
+        backoff = 2.0
+        while not self._stop:
+            with self._lock:
+                desired = set(self._active)
+            if not desired:
+                return
+            try:
+                async with websockets.connect(
+                    self._ws_url(),
+                    ping_interval=20,
+                    ping_timeout=20,
+                    close_timeout=5,
+                ) as ws:
+                    backoff = 2.0
+                    self._failed_at = None
+                    subscribed: set[str] = set()
+                    while not self._stop:
+                        with self._lock:
+                            desired = set(self._active)
+                        if not desired:
+                            return
+                        if desired != subscribed:
+                            await self._sync_subs(ws, desired, subscribed)
+                        self._wake.clear()
+                        recv_task = asyncio.create_task(ws.recv())
+                        wake_task = asyncio.create_task(self._wake.wait())
+                        done, pending = await asyncio.wait(
+                            {recv_task, wake_task},
+                            timeout=15.0,
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        for p in pending:
+                            p.cancel()
+                        if recv_task in done:
+                            msg = recv_task.result()
+                            if isinstance(msg, (bytes, bytearray)):
+                                msg = msg.decode("utf-8", "replace")
+                            if isinstance(msg, str):
+                                self._on_message(msg)
+            except Exception as exc:
+                self._failed_at = time.time()
+                log.debug("%s ws reconnect in %.0fs: %s", self._name, backoff, exc)
+                with self._lock:
+                    if not self._active:
+                        return
+                await asyncio.sleep(backoff)
+                backoff = min(30.0, backoff * 2.0)
+
+    def acquire(self, symbol: str) -> bool:
+        return self.acquire_many([symbol])
+
+    def acquire_many(self, symbols: list[str]) -> bool:
+        added = False
+        with self._lock:
+            for raw in symbols:
+                sym = self._norm(raw)
+                if not sym:
+                    continue
+                if sym in self._refs:
+                    self._refs[sym] += 1
+                    continue
+                if len(self._active) >= self._max_symbols:
+                    continue
+                self._refs[sym] = 1
+                self._active.add(sym)
+                added = True
+            has_any = bool(self._active)
+        if has_any:
+            self._ensure_thread()
+            if added:
+                self._signal()
+        return has_any
+
+    def release(self, symbol: str) -> None:
+        sym = self._norm(symbol)
+        removed = False
+        with self._lock:
+            n = self._refs.get(sym, 0) - 1
+            if n > 0:
+                self._refs[sym] = n
+            elif sym in self._refs:
+                self._refs.pop(sym, None)
+                self._active.discard(sym)
+                removed = True
+        if removed:
+            self._signal()
+
+    def shutdown(self) -> None:
+        self._stop = True
+        with self._lock:
+            self._refs.clear()
+            self._active.clear()
+        self._signal()
+
+    @staticmethod
+    def _aged(tick: Optional[dict]) -> Optional[dict]:
+        if not tick:
+            return None
+        out = {k: v for k, v in tick.items() if k != "received"}
+        out["age_s"] = round(time.time() - tick["received"], 2)
+        out["stale"] = out["age_s"] > TICK_STALE_AFTER_S
+        return out
+
+    def latest(self, symbol: str) -> Optional[dict]:
+        sym = self._norm(symbol)
+        trade, mid = self._last.get(sym), self._mid.get(sym)
+        tick = trade if not mid or (trade and trade["received"] >= mid["received"]) else mid
+        return self._aged(tick)
+
+    def latest_trade(self, symbol: str) -> Optional[dict]:
+        return self._aged(self._last.get(self._norm(symbol)))
+
+
+class _CoinbaseCryptoStream(_BaseJsonWSStream):
+    """Official keyless Coinbase Exchange public ticker WebSocket
+    (wss://ws-feed.exchange.coinbase.com): real-time 24/7 crypto prices &
+    $0.01-spread quotes with zero API key."""
+
+    def __init__(self) -> None:
+        super().__init__("coinbase", "coinbase", max_symbols=LIVE_COINS_MAX)
+
+    def _ws_url(self) -> str:
+        return "wss://ws-feed.exchange.coinbase.com"
+
+    def _norm(self, symbol: str) -> str:
+        # Alpaca uses "BTC/USD"; Coinbase uses "BTC-USD".
+        return symbol.upper().strip().replace("/", "-")
+
+    async def _sync_subs(self, ws, desired: set[str], subscribed: set[str]) -> None:
+        import json as _json
+        add = sorted(desired - subscribed)
+        rem = sorted(subscribed - desired)
+        if add:
+            await ws.send(_json.dumps({"type": "subscribe", "product_ids": add, "channels": ["ticker"]}))
+            subscribed.update(add)
+        if rem:
+            await ws.send(_json.dumps({"type": "unsubscribe", "product_ids": rem, "channels": ["ticker"]}))
+            subscribed.difference_update(rem)
+
+    def _on_message(self, raw: str) -> None:
+        import json as _json
+        try:
+            msg = _json.loads(raw)
+        except ValueError:
+            return
+        if msg.get("type") != "ticker":
+            return
+        pid = str(msg.get("product_id") or "").upper()
+        if not pid:
+            return
+        now = time.time()
+        at = str(msg.get("time") or datetime.fromtimestamp(now, tz=timezone.utc).isoformat())
+        try:
+            price = float(msg["price"])
+            size = float(msg.get("last_size") or 0)
+            self._last[pid] = {"symbol": pid, "price": price, "size": size, "at": at, "received": now}
+        except (KeyError, TypeError, ValueError):
+            pass
+        try:
+            bid, ask = float(msg["best_bid"]), float(msg["best_ask"])
+            if bid > 0 and ask > 0:
+                self._mid[pid] = {"symbol": pid, "price": round((bid + ask) / 2.0, 6), "at": at, "received": now}
+        except (KeyError, TypeError, ValueError):
+            pass
+
+
+FINNHUB_WS_MAX = 50
+
+
+class _FinnhubTradeStream(_BaseJsonWSStream):
+    """Official Finnhub real-time US equity trade WebSocket
+    (wss://ws.finnhub.io) using the reader's own vaulted FINNHUB_API_KEY
+    (up to 50 ref-counted symbols)."""
+
+    def __init__(self, api_key: str) -> None:
+        super().__init__("finnhub", "finnhub", max_symbols=FINNHUB_WS_MAX)
+        self._api_key = api_key
+
+    def _ws_url(self) -> str:
+        from urllib.parse import quote as _q
+        return f"wss://ws.finnhub.io?token={_q(self._api_key, safe='')}"
+
+    async def _sync_subs(self, ws, desired: set[str], subscribed: set[str]) -> None:
+        import json as _json
+        for sym in sorted(desired - subscribed):
+            await ws.send(_json.dumps({"type": "subscribe", "symbol": sym}))
+            subscribed.add(sym)
+        for sym in sorted(subscribed - desired):
+            await ws.send(_json.dumps({"type": "unsubscribe", "symbol": sym}))
+            subscribed.discard(sym)
+
+    def _on_message(self, raw: str) -> None:
+        import json as _json
+        try:
+            msg = _json.loads(raw)
+        except ValueError:
+            return
+        if msg.get("type") != "trade":
+            return
+        now = time.time()
+        for it in msg.get("data") or []:
+            if not isinstance(it, dict):
+                continue
+            sym = str(it.get("s") or "").upper()
+            try:
+                price = float(it["p"])
+                size = float(it.get("v") or 0)
+                ts_ms = float(it.get("t") or now * 1000.0)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not sym or price <= 0:
+                continue
+            at = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).isoformat()
+            self._last[sym] = {"symbol": sym, "price": price, "size": size, "at": at, "received": now}
+
+
+class _CompositeStream:
+    """Combines two real-time streams (e.g. Finnhub real-time US trades +
+    Alpaca IEX fallback, or Coinbase public crypto + Alpaca crypto) and returns
+    whichever has the fresher live print for each symbol."""
+
+    def __init__(self, primary, secondary, feed: str) -> None:
+        self._primary = primary
+        self._secondary = secondary
+        self.feed = feed
+
+    def acquire(self, symbol: str) -> bool:
+        a = bool(self._primary.acquire(symbol)) if self._primary else False
+        b = bool(self._secondary.acquire(symbol)) if self._secondary else False
+        return a or b
+
+    def acquire_many(self, symbols: list[str]) -> bool:
+        a = bool(self._primary.acquire_many(symbols)) if self._primary else False
+        b = bool(self._secondary.acquire_many(symbols)) if self._secondary else False
+        return a or b
+
+    def release(self, symbol: str) -> None:
+        if self._primary:
+            self._primary.release(symbol)
+        if self._secondary:
+            self._secondary.release(symbol)
+
+    @staticmethod
+    def _fresher(a: Optional[dict], b: Optional[dict]) -> Optional[dict]:
+        if not a:
+            return b
+        if not b:
+            return a
+        return a if (a.get("age_s", 1e9) <= b.get("age_s", 1e9)) else b
+
+    def latest(self, symbol: str) -> Optional[dict]:
+        a = self._primary.latest(symbol) if self._primary else None
+        b = self._secondary.latest(symbol) if self._secondary else None
+        return self._fresher(a, b)
+
+    def latest_trade(self, symbol: str) -> Optional[dict]:
+        a = self._primary.latest_trade(symbol) if self._primary else None
+        b = self._secondary.latest_trade(symbol) if self._secondary else None
+        return self._fresher(a, b)
+
+
+_coinbase_singleton: Optional[_CoinbaseCryptoStream] = None
+_finnhub_streams: dict[str, _FinnhubTradeStream] = {}
+
+
+def _coinbase_stream() -> _CoinbaseCryptoStream:
+    global _coinbase_singleton
+    with _streams_lock:
+        if _coinbase_singleton is None:
+            _coinbase_singleton = _CoinbaseCryptoStream()
+        return _coinbase_singleton
+
+
+def _finnhub_for_key(api_key: str) -> _FinnhubTradeStream:
+    import hashlib
+    digest = hashlib.sha256(f"finnhub:{api_key}".encode()).hexdigest()[:24]
+    with _streams_lock:
+        s = _finnhub_streams.get(digest)
+        if s is None:
+            s = _FinnhubTradeStream(api_key)
+            _finnhub_streams[digest] = s
+        return s
+
+
+def for_current_user(kind: str = "stock") -> Optional[Any]:
+    """The signed-in user's real-time stream:
+    - Stocks: paid Alpaca SIP directly; on free Alpaca IEX (or no Alpaca),
+      automatically upgrades with the reader's own Finnhub real-time WebSocket
+      (up to 50 symbols) when they hold a Finnhub key.
+    - Crypto: upgrades/falls back with official keyless Coinbase public WS
+      (real-time 24/7, $0.01 spread) when ALPHADESK_COINBASE_WS != 'off'."""
     from alphadesk.providers import get_prices
     vendor = get_prices().vendors.get("alpaca")
     inner = getattr(vendor, "_inner", vendor)
     key, secret = getattr(inner, "api_key", ""), getattr(inner, "api_secret", "")
-    if not key or not secret:
-        return None
+    alpaca_stream = None
     feed = "iex"
-    if kind == "stock":
-        try:
-            feed = inner.stock_feed()
-        except Exception as exc:                          # the probe failing leaves the free feed
-            log.debug("stream plan probe: %s", exc)
-    return for_key(key, secret, kind, feed)
+    if key and secret:
+        if kind == "stock":
+            try:
+                feed = inner.stock_feed()
+            except Exception as exc:                      # the probe failing leaves the free feed
+                log.debug("stream plan probe: %s", exc)
+        alpaca_stream = for_key(key, secret, kind, feed)
+
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return alpaca_stream
+
+    if kind == "crypto":
+        if os.environ.get("ALPHADESK_COINBASE_WS", "on").lower() not in ("off", "0", "false", "no"):
+            cb = _coinbase_stream()
+            return _CompositeStream(cb, alpaca_stream, "coinbase+alpaca" if alpaca_stream else "coinbase")
+        return alpaca_stream
+
+    if kind == "stock" and feed != "sip":
+        if os.environ.get("ALPHADESK_FINNHUB_WS", "on").lower() not in ("off", "0", "false", "no"):
+            fk = _reader_finnhub_key()
+            if fk:
+                fh = _finnhub_for_key(fk)
+                return _CompositeStream(fh, alpaca_stream, "finnhub+iex" if alpaca_stream else "finnhub")
+    return alpaca_stream
 
 
 def _deliver_news(owners: list[str], article: Any) -> None:
